@@ -20,15 +20,14 @@ class PaintCornerWidget : public QWidget {
     Q_OBJECT
     
 private:
-    QColor m_backgroundColor;
+    QColor tabColor{"#2C2C2C"};
     bool isFullBlackMode;
     bool isDragging;
     QPoint dragStartPosition;
     
 public:
     explicit PaintCornerWidget(QWidget *parent = nullptr) : QWidget(parent), isFullBlackMode(true), isDragging(false) {
-        // Set a fixed width (change 150 to your desired width)
-        setFixedWidth(24);
+        setFixedWidth(8);
     }
 
     void setFullBlackMode(bool enabled) {
@@ -37,6 +36,14 @@ public:
         }
 
         isFullBlackMode = enabled;
+        update();
+    }
+
+    void setTabColor(const QColor &color) {
+        if (tabColor == color) {
+            return;
+        }
+        tabColor = color;
         update();
     }
 
@@ -75,11 +82,11 @@ protected:
 
         path.closeSubpath();
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor("#2c2c2c"));  // Background color for selected tab
+        painter.setBrush(tabColor);
         painter.drawPath(path);
 
         // Draw border by setting a pen
-        QPen borderPen(QColor("#2c2c2c"), 2); 
+        QPen borderPen(tabColor, 2);
         painter.setPen(borderPen);
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(path);

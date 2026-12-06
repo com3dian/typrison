@@ -69,6 +69,7 @@ public:
     void search(const QString &searchString);
     void searchPrev(const QString &searchString);
     void clearSearch();
+    void setToolbarTopInset(int inset);
 
 public Q_SLOTS:
     void duplicateText();

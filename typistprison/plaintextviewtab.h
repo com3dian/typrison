@@ -32,11 +32,10 @@ private:
     QString currentFilePath;
     QScrollBar *vScrollBar;
     QHBoxLayout *globalLayout;
-    QVBoxLayout *leftLayout;
     QHBoxLayout *topLeftLayout;
     QHBoxLayout *bottomLeftLayout;
 
-    void setupTextEdit(const QString &content);
+    void setupTextEdit(const QString &content, int topMargin);
     void setupScrollBar();
     void syncScrollBar();
     void activateHighlightMode();

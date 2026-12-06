@@ -11,18 +11,54 @@ are synced to this tabbar, and vice versa.
 */
 
 #include "customtabbar.h"
+#include <QApplication>
+#include <QGraphicsOpacityEffect>
+#include <QIcon>
+#include <QLinearGradient>
 #include <QMouseEvent> // For mouse events
 #include <QProxyStyle>
 #include <QPainterPathStroker>
+#include <QResizeEvent>
+#include <QScopedValueRollback>
 
 namespace {
-// Let Qt use the same left-hand geometry for layout, scrolling and hit testing.
-class LeftScrollButtonsStyle : public QProxyStyle {
+constexpr int minimumTabWidth = 110;
+constexpr int tabLabelLeftPadding = 16;
+constexpr int tabCloseRightMargin = 16;
+constexpr auto tabLabelAlignment = Qt::AlignLeft | Qt::AlignVCenter;
+constexpr int leftCornerRadius = 4;
+constexpr int leftCornerInset = 2 * leftCornerRadius;
+constexpr int selectedTabTop = 8;
+constexpr int selectedTabBorderWidth = 2;
+constexpr int selectedTabPathTop = selectedTabTop + selectedTabBorderWidth / 2;
+constexpr int scrollButtonWidth = 16;
+constexpr int rightScrollButtonInset = 8;
+constexpr int edgeFadeDuration = 220;
+constexpr qreal edgeFadeWidth = 64.0;
+const QColor tabStripBackground("#1F2020");
+const QColor selectedTabBackground("#2C2C2C");
+
+QPainterPath cornerMask(const QRect &rect, const QPainterPath &tabPath, qreal devicePixelRatio) {
+    // Leave room for the centered border and its antialiased fringe.
+    QPainterPathStroker border;
+    border.setWidth(selectedTabBorderWidth + 1.0 / devicePixelRatio);
+    const QPainterPath tabWithBorder = tabPath.united(border.createStroke(tabPath));
+
+    QPainterPath mask;
+    mask.addRect(QRectF(rect));
+    return mask.subtracted(tabWithBorder);
+}
+}
+
+// Keep the edge buttons in Qt's native tab-scrolling layout.
+class EdgeScrollButtonsStyle : public QProxyStyle {
 public:
+    bool reserveFullButtonWidth = false;
+
     int pixelMetric(PixelMetric metric, const QStyleOption *option,
                     const QWidget *widget) const override {
         if (metric == PM_TabBarScrollButtonWidth)
-            return 22;
+            return scrollButtonWidth;
         return QProxyStyle::pixelMetric(metric, option, widget);
     }
 
@@ -30,19 +66,32 @@ public:
                          const QWidget *widget) const override {
         if (element == SE_TabBarScrollLeftButton || element == SE_TabBarScrollRightButton) {
             const int buttonWidth = pixelMetric(PM_TabBarScrollButtonWidth, option, widget);
-            const int offset = element == SE_TabBarScrollRightButton ? buttonWidth : 0;
-            // return QRect(option->rect.left() + offset, option->rect.top(),
-            //              buttonWidth, option->rect.height());
-            const int verticalMargin = 8; // Top and bottom margin, in pixels
-            return QRect(option->rect.left() + offset,
-                         option->rect.top() + verticalMargin,
-                         buttonWidth,
-                         qMax(0, option->rect.height() - 2 * verticalMargin));
+            const int x = element == SE_TabBarScrollLeftButton
+                ? option->rect.left() : option->rect.right() - buttonWidth + 1;
+            constexpr int verticalMargin = 8;
+            const QRect buttonRect(x, option->rect.top() + verticalMargin, buttonWidth,
+                                   qMax(0, option->rect.height() - 2 * verticalMargin));
+            QRect layoutRect = visualRect(option->direction, option->rect, buttonRect);
+            const auto rightElement = option->direction == Qt::RightToLeft
+                ? SE_TabBarScrollLeftButton : SE_TabBarScrollRightButton;
+            if (element == rightElement && !reserveFullButtonWidth) {
+                // Qt anchors the actual button by its right edge and uses this
+                // narrower rectangle for scrolling. Let it overlap the tab's padding.
+                constexpr int closeArrowGap = 4;
+                const int overlap = qBound(0, tabCloseRightMargin - closeArrowGap, buttonWidth - 1);
+                layoutRect.setLeft(layoutRect.left() + overlap);
+            }
+            return layoutRect;
+        }
+        if (reserveFullButtonWidth && (element == SE_TabBarTearIndicatorLeft
+                                      || element == SE_TabBarTearIndicatorRight)) {
+            return {};
         }
         return QProxyStyle::subElementRect(element, option, widget);
     }
 };
 
+namespace {
 class TopLeftTabCurveWidget : public QWidget {
 public:
     explicit TopLeftTabCurveWidget(QWidget *parent = nullptr)
@@ -60,11 +109,11 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
 
-        const int radius = 4;
+        constexpr int radius = leftCornerRadius;
         const QRect widgetRect = rect();
-        const int xLeftTopCorner = widgetRect.left() + 2 * radius;
+        const int xLeftTopCorner = widgetRect.left() + leftCornerInset;
         const int xLeftBottomCorner = widgetRect.left();
-        const int yTopCorner = widgetRect.top() + 9;
+        const int yTopCorner = widgetRect.top() + selectedTabPathTop;
         const int yBottomCorner = widgetRect.bottom() + 2;
 
         QPainterPath areaUnderCurve;
@@ -78,13 +127,9 @@ protected:
         areaUnderCurve.lineTo(widgetRect.right() + 1, yBottomCorner);
         areaUnderCurve.closeSubpath();
 
-        QPainterPath areaOutsideCurve;
-        areaOutsideCurve.addRect(QRectF(widgetRect));
-        areaOutsideCurve = areaOutsideCurve.subtracted(areaUnderCurve);
-
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor("#1F2020"));
-        painter.drawPath(areaOutsideCurve);
+        painter.setBrush(tabStripBackground);
+        painter.drawPath(cornerMask(widgetRect, areaUnderCurve, devicePixelRatioF()));
     }
 };
 
@@ -111,7 +156,7 @@ protected:
         const QRect widgetRect = rect();
         const int xRightTopCorner = widgetRect.right() - slant - moveLeft;
         const int xRightBottomCorner = widgetRect.right() + slant - moveLeft;
-        const int yTopCorner = widgetRect.top() + 9;
+        const int yTopCorner = widgetRect.top() + selectedTabPathTop;
         const int yBottomCorner = widgetRect.bottom() + 2;
 
         QPainterPath areaUnderCurve;
@@ -126,19 +171,9 @@ protected:
                               xRightBottomCorner + 3 * radius, yBottomCorner);
         areaUnderCurve.closeSubpath();
 
-        // The selected tab also has a 2 px stroke centered on its path.
-        // Keep that stroke and its antialiased fringe clear of the mask.
-        QPainterPathStroker border;
-        border.setWidth(2.0 + 1.0 / devicePixelRatioF());
-        areaUnderCurve = areaUnderCurve.united(border.createStroke(areaUnderCurve));
-
-        QPainterPath areaOutsideCurve;
-        areaOutsideCurve.addRect(QRectF(widgetRect));
-        areaOutsideCurve = areaOutsideCurve.subtracted(areaUnderCurve);
-
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor("#1F2020"));
-        painter.drawPath(areaOutsideCurve);
+        painter.setBrush(tabStripBackground);
+        painter.drawPath(cornerMask(widgetRect, areaUnderCurve, devicePixelRatioF()));
     }
 };
 }
@@ -149,10 +184,12 @@ CustomTabBar::CustomTabBar(QWidget *parent)
       insertAnimationProgressValue(1.0),
       tabInsertAnimation(nullptr),                
       hoveredCloseButtonIndex(-1),
+      scrollStyle(new EdgeScrollButtonsStyle),
+      leftScrollButton(findChild<QToolButton *>("ScrollLeftButton")),
+      rightScrollButton(findChild<QToolButton *>("ScrollRightButton")),
       topLeftCurveWidget(new TopLeftTabCurveWidget(this)),
       topRightCurveWidget(new TopRightTabCurveWidget(this))
 {
-    auto *scrollStyle = new LeftScrollButtonsStyle;
     scrollStyle->setParent(this);
     setStyle(scrollStyle);
     this->setContentsMargins(0, 0, 0, 0);
@@ -163,14 +200,32 @@ CustomTabBar::CustomTabBar(QWidget *parent)
     // Load close icons
     closeIcon.load(":/icons/tab_close.png");         
     closeIconHover.load(":/icons/tab_hover.png");  
+
+    tabScrollAnimation.setDuration(180);
+    tabScrollAnimation.setEasingCurve(QEasingCurve::OutCubic);
+    tabScrollAnimation.setEndValue(0);
+    connect(&tabScrollAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        displayedScrollOffset = value.toInt();
+        hoveredCloseButtonIndex = -1;
+        update();
+    });
+    connect(this, &QTabBar::currentChanged, this, [this] {
+        animateTabScroll(0);
+        updateNavigationButtons();
+    });
+
+    for (auto *fade : {&leftFadeAnimation, &rightFadeAnimation}) {
+        fade->setEasingCurve(QEasingCurve::InOutCubic);
+        fade->setStartValue(0.0);
+        fade->setEndValue(0.0);
+        connect(fade, &QVariantAnimation::valueChanged, this, [this] { update(); });
+    }
     
     setMouseTracking(true); // Enable mouse move events without button press
 
-    positionCurveWidgets();
+    positionEdgeWidgets();
     topLeftCurveWidget->show();
-    topLeftCurveWidget->raise();
     topRightCurveWidget->show();
-    topRightCurveWidget->raise();
 }
 
 // Add destructor to manage tabInsertAnimation if necessary
@@ -235,76 +290,241 @@ void CustomTabBar::onAnimationFinished() {
 Style the overflow controls without hiding them.
 */
 void CustomTabBar::customizeScrollButtons() {
-    // Retrieve the scroll buttons by their object names
-    QToolButton *leftButton = findChild<QToolButton*>("ScrollLeftButton");
-    QToolButton *rightButton = findChild<QToolButton*>("ScrollRightButton");
-
-    QString noStyle = "QToolButton { border: none; background-color: transparent; padding: 0px; } "
-                      "QToolButton:hover { background-color: #2c2c2c; border-radius: 4px; }";
-
-    if (leftButton) {
-        leftButton->setStyleSheet(noStyle);
-
-        // Install event filter to detect visibility changes
-        leftButton->installEventFilter(this);
+    const QString buttonStyle = QString("QToolButton { border: none; padding: 0px; "
+                                        "background-color: %1; border-radius: 4px; }")
+                                    .arg(selectedTabBackground.name());
+    for (auto *button : {leftScrollButton, rightScrollButton}) {
+        if (button) {
+            button->setStyleSheet(buttonStyle);
+            button->setIconSize(QSize(16, 16));
+            auto *hiddenEffect = new QGraphicsOpacityEffect(button);
+            hiddenEffect->setOpacity(0.0);
+            button->setGraphicsEffect(hiddenEffect);
+            button->installEventFilter(this);
+            // Replace Qt's default action on these buttons while keeping its overflow layout.
+            disconnect(button, &QToolButton::clicked, this, nullptr);
+            const int step = button == leftScrollButton ? -1 : 1;
+            button->setAccessibleName(step < 0 ? tr("Previous tab") : tr("Next tab"));
+            connect(button, &QToolButton::clicked, this, [this, step] { activateAdjacentTab(step); });
+        }
     }
-    if (rightButton) {
-        rightButton->setStyleSheet(noStyle);
 
-        rightButton->installEventFilter(this);
+    positionEdgeWidgets();
+    updateEdgeFades();
+    updateNavigationButtons();
+}
+
+int CustomTabBar::adjacentTabIndex(int step) const {
+    for (int index = currentIndex() + step; index >= 0 && index < count(); index += step) {
+        if (isTabVisible(index) && isTabEnabled(index)) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+void CustomTabBar::updateNavigationButtons() {
+    for (auto *button : {leftScrollButton, rightScrollButton}) {
+        if (button) {
+            const int step = button == leftScrollButton ? -1 : 1;
+            button->setEnabled(!button->testAttribute(Qt::WA_TransparentForMouseEvents)
+                               && adjacentTabIndex(step) >= 0);
+        }
+    }
+}
+
+void CustomTabBar::activateAdjacentTab(int step) {
+    const int index = adjacentTabIndex(step);
+    if (index < 0) {
+        return;
     }
 
-    positionCurveWidgets();
+    selectAndRevealTab(index, tabRect(index).x() + displayedScrollOffset);
+    // Use the same editor-selection path as clicking the tab itself.
+    emit tabBarClicked(index);
+}
+
+QToolButton *CustomTabBar::leftEdgeButton() const {
+    return isRightToLeft() ? rightScrollButton : leftScrollButton;
+}
+
+QToolButton *CustomTabBar::rightEdgeButton() const {
+    return isRightToLeft() ? leftScrollButton : rightScrollButton;
 }
 
 QRect CustomTabBar::tabsViewportRect() const {
     QRect viewport = rect();
-    for (const auto *button : findChildren<QToolButton *>()) {
-        if (button->isVisible() && (button->objectName() == "ScrollLeftButton"
-                                   || button->objectName() == "ScrollRightButton")) {
-            viewport.setLeft(qMax(viewport.left(), button->geometry().right() + 1));
-        }
+    const auto *left = leftEdgeButton();
+    const auto *right = rightEdgeButton();
+    // Use the original layout insets even when the right button sits over a tab.
+    if (left && left->isVisible()) {
+        viewport.adjust(left->width(), 0, 0, 0);
+    }
+    if (right && right->isVisible()) {
+        viewport.adjust(0, 0, -right->width(), 0);
     }
     return viewport;
 }
 
-void CustomTabBar::positionCurveWidgets() {
-    const int tabsLeft = tabsViewportRect().left();
-    const int leftCurveX = tabsLeft == rect().left() ? tabsLeft - 8 : tabsLeft;
-    topLeftCurveWidget->move(leftCurveX, 0);
+QRect CustomTabBar::visibleTabsRect() const {
+    QRect viewport = tabsViewportRect();
+    if (const auto *left = leftEdgeButton(); left && left->testAttribute(Qt::WA_TransparentForMouseEvents)) {
+        viewport.setLeft(rect().left());
+    }
+    if (const auto *right = rightEdgeButton(); right && right->testAttribute(Qt::WA_TransparentForMouseEvents)) {
+        viewport.setRight(rect().right());
+    }
+    return viewport;
+}
+
+QRect CustomTabBar::scrolledTabBounds() const {
+    int first = 0;
+    int last = count() - 1;
+    while (first <= last && !isTabVisible(first)) {
+        ++first;
+    }
+    while (last >= first && !isTabVisible(last)) {
+        --last;
+    }
+    if (first > last) {
+        return {};
+    }
+    return tabRect(first).united(tabRect(last)).translated(displayedScrollOffset, 0);
+}
+
+int CustomTabBar::tabPaintOffset() const {
+    const QRect bounds = scrolledTabBounds();
+    if (bounds.width() > width() && tabsViewportRect() != rect()) {
+        // Reclaim the hidden arrow's gutter as the strip reaches the edge.
+        if (bounds.left() >= rect().left()) {
+            return displayedScrollOffset + rect().left() - bounds.left();
+        }
+        if (bounds.right() <= rect().right()) {
+            return displayedScrollOffset + rect().right() - bounds.right();
+        }
+    }
+    return displayedScrollOffset;
+}
+
+void CustomTabBar::positionEdgeWidgets() {
+    topLeftCurveWidget->move(-leftCornerInset, 0);
     topRightCurveWidget->move(qMax(0, width() - topRightCurveWidget->width()), 0);
     topLeftCurveWidget->raise();
     topRightCurveWidget->raise();
-}
 
-bool CustomTabBar::isRightmostVisibleTabSelected() const {
-    const QRect viewport = tabsViewportRect();
-    int rightmostVisibleIndex = -1;
-    int rightmostEdge = viewport.left() - 1;
-
-    for (int i = 0; i < count(); ++i) {
-        const QRect visiblePart = tabRect(i).intersected(viewport);
-        if (!visiblePart.isEmpty() && visiblePart.right() > rightmostEdge) {
-            rightmostVisibleIndex = i;
-            rightmostEdge = visiblePart.right();
+    auto *right = rightEdgeButton();
+    if (right && right->isVisible()) {
+        const int x = qMax(0, width() - right->width() - rightScrollButtonInset);
+        right->move(x, right->y());
+    }
+    for (auto *button : {leftScrollButton, rightScrollButton}) {
+        if (button) {
+            button->raise();
         }
     }
-
-    return rightmostVisibleIndex >= 0 && currentIndex() == rightmostVisibleIndex;
 }
 
-// Helper function to calculate the close button rectangle for a given tab
-QRect CustomTabBar::getCloseButtonRect(int tabIndex) const {
-    QRect r = tabRect(tabIndex);
-    if (r.isNull() || r.isEmpty()) {
-        return QRect();
+bool CustomTabBar::shouldPaintRightCorner() const {
+    const QRect viewport = visibleTabsRect();
+    const QRect selectedTab = displayedTabRect(draggedTabIndex >= 0 ? draggedTabIndex : currentIndex());
+    return selectedTab.right() >= viewport.right() && selectedTab.intersects(viewport);
+}
+
+QRect CustomTabBar::displayedTabRect(int index) const {
+    if (index >= 0 && index == draggedTabIndex) {
+        QRect draggedTab = tabRect(index);
+        draggedTab.moveLeft(draggedTabLeft);
+        return draggedTab;
     }
-    // Position on the right, vertically centered, then offset downwards
-    int verticalOffset = 2; // Pixels to lower the icon
-    int y = r.top() + (r.height() - CLOSE_ICON_SIZE) / 2 + verticalOffset;
-    int x = r.right() - CLOSE_ICON_MARGIN_RIGHT - CLOSE_ICON_SIZE;
-    const QRect closeRect(x, y, CLOSE_ICON_SIZE, CLOSE_ICON_SIZE);
-    return tabsViewportRect().contains(closeRect) ? closeRect : QRect();
+    return tabRect(index).translated(tabPaintOffset(), 0);
+}
+
+void CustomTabBar::animateTabScroll(int offset) {
+    if (offset == displayedScrollOffset && (offset == 0 || tabScrollAnimation.state() == QAbstractAnimation::Running)) {
+        return;
+    }
+
+    tabScrollAnimation.stop();
+    displayedScrollOffset = offset;
+    if (offset != 0) {
+        tabScrollAnimation.setStartValue(offset);
+        tabScrollAnimation.start();
+    }
+    update();
+}
+
+QColor CustomTabBar::outerCornerColor(Qt::Edge edge) const {
+    const auto &fade = edge == Qt::LeftEdge ? leftFadeAnimation : rightFadeAnimation;
+    const qreal progress = fade.currentValue().toReal();
+    const auto blend = [progress](int from, int to) {
+        return qRound(from + (to - from) * progress);
+    };
+    return QColor(blend(selectedTabBackground.red(), tabStripBackground.red()),
+                  blend(selectedTabBackground.green(), tabStripBackground.green()),
+                  blend(selectedTabBackground.blue(), tabStripBackground.blue()));
+}
+
+void CustomTabBar::updateEdgeFades() {
+    const QRect tabBounds = tabsViewportRect() != rect() ? scrolledTabBounds() : QRect();
+
+    const auto updateEdge = [](QToolButton *button, QVariantAnimation &fade, bool clipped) {
+        if (button && button->graphicsEffect()) {
+            // Preserve Qt's overflow layout while hiding the button and its hit area.
+            button->graphicsEffect()->setEnabled(!clipped);
+            button->setAttribute(Qt::WA_TransparentForMouseEvents, !clipped);
+        }
+        const qreal target = clipped ? 1.0 : 0.0;
+        if (fade.endValue().toReal() == target) {
+            return;
+        }
+        const qreal start = fade.currentValue().toReal();
+        fade.stop();
+        fade.setStartValue(start);
+        fade.setEndValue(target);
+        fade.setDuration(qMax(1, qRound(edgeFadeDuration * qAbs(target - start))));
+        fade.start();
+    };
+    updateEdge(leftEdgeButton(), leftFadeAnimation, !tabBounds.isEmpty() && tabBounds.left() < rect().left());
+    updateEdge(rightEdgeButton(), rightFadeAnimation, !tabBounds.isEmpty() && tabBounds.right() > rect().right());
+}
+
+void CustomTabBar::paintEdgeFades(QPainter &painter) const {
+    const qreal fadeLength = qMin(edgeFadeWidth, (width() - 2 * scrollButtonWidth) / 3.0);
+    if (fadeLength <= 0.0) {
+        return;
+    }
+
+    const auto paintEdge = [&](qreal progress, bool fromLeft) {
+        if (progress <= 0.0) {
+            return;
+        }
+        const qreal inset = scrollButtonWidth * progress;
+        const qreal length = fadeLength * progress;
+        const qreal start = fromLeft ? inset : width() - inset;
+        const qreal end = fromLeft ? start + length : start - length;
+        QColor edge = tabStripBackground;
+        edge.setAlphaF(progress);
+        QColor clear = tabStripBackground;
+        clear.setAlpha(0);
+        QLinearGradient fade(start, 0, end, 0);
+        fade.setColorAt(0.0, edge);
+        fade.setColorAt(1.0, clear);
+        const QRectF area(fromLeft ? 0 : end, 0, inset + length, height());
+        painter.fillRect(area, fade);
+    };
+    paintEdge(leftFadeAnimation.currentValue().toReal(), true);
+    paintEdge(rightFadeAnimation.currentValue().toReal(), false);
+}
+
+QRect CustomTabBar::closeButtonRect(const QRect &tab, const QRect &viewport) {
+    if (tab.isEmpty()) {
+        return {};
+    }
+
+    const int closeTop = tab.top() + (tab.height() - CLOSE_ICON_SIZE) / 2 + 2;
+    const int closeLeft = tab.right() - tabCloseRightMargin - CLOSE_ICON_SIZE;
+    const QRect closeButton(closeLeft, closeTop, CLOSE_ICON_SIZE, CLOSE_ICON_SIZE);
+    return viewport.contains(closeButton) ? closeButton : QRect();
 }
 
 // Override tabSizeHint to make enough space for text and the close icon
@@ -316,40 +536,80 @@ QSize CustomTabBar::tabSizeHint(int index) const {
     // Calculate the width needed for the text
     int textWidth = fm.horizontalAdvance(currentTabText);
 
-    // Define horizontal paddings and icon sizes (consistent with paintEvent and constants)
-    int leftTextPadding = 16; // This matches the textDrawingRect.adjust(16, ...) in paintEvent
-
     // Calculate total width required for the tab content
-    int totalWidth = leftTextPadding +         // Padding on the left of the text
+    int totalWidth = tabLabelLeftPadding +     // Padding on the left of the text
                      textWidth +                // Actual width of the text
                      CLOSE_ICON_TEXT_PADDING +  // Padding between text and close icon
                      CLOSE_ICON_SIZE +          // Width of the close icon
-                     CLOSE_ICON_MARGIN_RIGHT;   // Margin on the right of the close icon
+                     tabCloseRightMargin;       // Margin on the right of the close icon
 
     // Get the base size hint from QTabBar (primarily for height and any style-driven minimums)
     QSize hintedSize = QTabBar::tabSizeHint(index);
     
-    hintedSize.setWidth(qBound(110, totalWidth, 220));
+    hintedSize.setWidth(qBound(minimumTabWidth, totalWidth, 220));
     
     return hintedSize;
 }
 
 QSize CustomTabBar::minimumTabSizeHint(int index) const {
     QSize hintedSize = QTabBar::minimumTabSizeHint(index);
-    hintedSize.setWidth(110);
+    hintedSize.setWidth(minimumTabWidth);
+    if ((width() + 1) % minimumTabWidth == 0) {
+        int last = count() - 1;
+        while (last >= 0 && !isTabVisible(last)) {
+            --last;
+        }
+        if (index == last) {
+            int visibleCount = 0;
+            for (int i = 0; i <= last; ++i) {
+                visibleCount += isTabVisible(i);
+            }
+            if (width() + 1 == visibleCount * minimumTabWidth) {
+                // Qt compares the last tab's inclusive right edge with the
+                // bar width. Keep one pixel of overflow past that boundary.
+                hintedSize.rwidth() += 1;
+            }
+        }
+    }
     return hintedSize;
 }
 
 void CustomTabBar::paintEvent(QPaintEvent *event) {
+    updateEdgeFades();
+    updateNavigationButtons();
     QStylePainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);  // Smoother edges
     painter.setRenderHint(QPainter::SmoothPixmapTransform); // Higher quality pixmap scaling
-    painter.setClipRect(tabsViewportRect());
+    const QRect viewport = visibleTabsRect();
+    const int selectedIndex = draggedTabIndex >= 0 ? draggedTabIndex : currentIndex();
+    const QRect selectedTab = displayedTabRect(selectedIndex);
+    const bool selectedAtLeftEdge = selectedTab.left() <= viewport.left()
+        && selectedTab.intersects(viewport);
+    if (selectedIndex == 0 && selectedAtLeftEdge) {
+        emit firstTabFocus();
+    } else {
+        emit firstTabNoFocus();
+    }
+    const bool selectedAtRightEdge = shouldPaintRightCorner();
+    if (selectedAtRightEdge) {
+        emit lastTabFocus();
+    } else {
+        emit lastTabNoFocus();
+    }
+    if (viewport.isEmpty()) {
+        return;
+    }
 
-    for (int i = 0; i < count(); ++i) {
-        QStyleOptionTab opt;
-        initStyleOption(&opt, i);
-        QRect currentTabRect = tabRect(i);
+    const bool tabsOverflow = viewport != rect();
+    // Join the outer curves by painting the selected tab under the arrows.
+    const int selectedBackgroundLeft = tabsOverflow && selectedAtLeftEdge
+        ? qMin(selectedTab.left(), rect().left()) : selectedTab.left();
+    const int selectedBackgroundRight = tabsOverflow && selectedAtRightEdge
+        ? qMax(selectedTab.right(), rect().right()) : selectedTab.right();
+    const QColor textColor("#BDBDBD");
+
+    const auto paintTab = [&](int i) {
+        const QRect currentTabRect = displayedTabRect(i);
         
         painter.save(); // Save painter state
 
@@ -358,39 +618,27 @@ void CustomTabBar::paintEvent(QPaintEvent *event) {
             QRect animatedClipRect = currentTabRect;
             animatedClipRect.setWidth(qRound(currentTabRect.width() * insertAnimationProgressValue));
             if (animatedClipRect.width() < 1) animatedClipRect.setWidth(1);
+            if (i == selectedIndex) {
+                animatedClipRect.setLeft(selectedBackgroundLeft);
+            }
             painter.setClipRect(animatedClipRect, Qt::IntersectClip);
         }
 
         // Draw tab background and border (your existing logic)
-        if (i == currentIndex()) {
+        if (i == selectedIndex) {
 
             int slant = 2;  // Adjust this to control the slant amount
             int radius = 4;  // Corner radius
             int moveLeft = 2;
 
-            // Use currentTabRect instead of rect
-            int xLeftBottomCorner = currentTabRect.left() - 2*radius;
+            const int xLeftTopCorner = selectedBackgroundLeft;
+            const int xLeftBottomCorner = xLeftTopCorner - leftCornerInset;
             int yLeftBottomCorner = currentTabRect.bottom() + 2;
 
-            int xLeftTopCorner = currentTabRect.left();
-            int yLeftTopCorner = currentTabRect.top() + 9;
+            int yLeftTopCorner = currentTabRect.top() + selectedTabPathTop;
 
-            int xRightTopCorner = currentTabRect.right() - slant - moveLeft;
-            int xRightBottomCorner = currentTabRect.right() + slant - moveLeft;
-            
-            // Re-evaluate on every repaint so overflow scrolling and tab moves
-            // immediately update the right corner.
-            if (isRightmostVisibleTabSelected()) {
-                emit lastTabFocus();
-            } else {
-                emit lastTabNoFocus();
-            }
-
-            if (i == 0) {
-                emit firstTabFocus();
-            } else {
-                emit firstTabNoFocus();
-            }
+            const int xRightTopCorner = selectedBackgroundRight - slant - moveLeft;
+            const int xRightBottomCorner = selectedBackgroundRight + slant - moveLeft;
 
             QPainterPath path; // Path for the selected tab
             path.moveTo(xLeftBottomCorner, yLeftBottomCorner);  // Start with rounded bottom-left corner
@@ -408,68 +656,86 @@ void CustomTabBar::paintEvent(QPaintEvent *event) {
             path.closeSubpath();
 
             painter.setPen(Qt::NoPen);
-            painter.setBrush(QColor("#2c2c2c"));  // Background color for selected tab
+            painter.setBrush(selectedTabBackground);
             painter.drawPath(path);
 
             // Draw border by setting a pen
-            QPen borderPen(QColor("#2c2c2c"), 2); 
+            QPen borderPen(selectedTabBackground, selectedTabBorderWidth);
             painter.setPen(borderPen);
             painter.setBrush(Qt::NoBrush);
             painter.drawPath(path);
-        } else {
-            // Draw normal tab as a rectangle
-            painter.fillRect(currentTabRect, QColor("transparent")); // Use currentTabRect here
-
-            if (not ( i == (count() - 1) or i == (currentIndex() - 1) )) {
-                // Draw a white vertical line at the right border
-                // Use currentTabRect here
-                painter.fillRect(QRect(currentTabRect.right() - 2, currentTabRect.top() + 16.5, 2, currentTabRect.height() - 27), QColor("#3A3B3B"));
+        } else if (i != count() - 1 && i != selectedIndex - 1) {
+            const QRect divider(currentTabRect.right() - 2, currentTabRect.top() + 16,
+                                2, currentTabRect.height() - 27);
+            // The corner overlay can clip a divider even when the whole divider fits in the viewport.
+            if (viewport.contains(divider) && !divider.intersects(topRightCurveWidget->geometry())) {
+                painter.fillRect(divider, QColor("#3A3B3B"));
             }
         }
 
-        // Calculate rect for text, leaving space for the close icon
-        QRect textDrawingRect = currentTabRect;
-        // Adjust right side for close icon, its margin, and padding
-        textDrawingRect.setRight(textDrawingRect.right() - CLOSE_ICON_MARGIN_RIGHT - CLOSE_ICON_SIZE - CLOSE_ICON_TEXT_PADDING);
-        // Apply existing left/vertical padding for text (e.g., 16px from left)
-        textDrawingRect.adjust(16, 2, 0, 0); 
+        // The tab background can pass under the buttons while its contents stay clear of them.
+        painter.setClipRect(viewport, Qt::IntersectClip);
+        constexpr int labelRightPadding = tabCloseRightMargin + CLOSE_ICON_SIZE + CLOSE_ICON_TEXT_PADDING;
+        // Position the label in the full tab and let the viewport clip any scrolled-off text.
+        const QRect labelRect = currentTabRect.adjusted(tabLabelLeftPadding, 2, -labelRightPadding, 0);
+        if (viewport.intersects(labelRect)) {
+            painter.setPen(textColor);
+            const QString label = fontMetrics().elidedText(tabText(i), Qt::ElideRight, labelRect.width());
+            painter.drawText(labelRect, tabLabelAlignment, label);
+        }
 
-        painter.setPen(QColor("#BDBDBD")); // Text color
-        // Use elidedText to prevent text from overflowing
-        QString elided = fontMetrics().elidedText(tabText(i), Qt::ElideRight, textDrawingRect.width());
-        painter.drawText(textDrawingRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
-    
-        // Draw the close icon
-        QRect closeIconRect = getCloseButtonRect(i);
-        // Ensure the icon is drawn only if it's valid and intersects the current tab's visible area
-        if (!closeIconRect.isNull() && currentTabRect.intersects(closeIconRect)) { 
-            const QPixmap& iconToDraw = (i == hoveredCloseButtonIndex && !closeIconHover.isNull()) 
+        const QRect closeRect = closeButtonRect(currentTabRect, viewport);
+        if (!closeRect.isEmpty()) {
+            const QPixmap& iconToDraw = (i == hoveredCloseButtonIndex && !closeIconHover.isNull())
                                         ? closeIconHover 
                                         : closeIcon;
             if (!iconToDraw.isNull()) {
-                // QPainter will scale iconToDraw (which is full-res) into closeIconRect smoothly
-                painter.drawPixmap(closeIconRect, iconToDraw);
+                painter.drawPixmap(closeRect, iconToDraw);
             }
         }
         
-        painter.restore(); // Restore painter state (removes clipping, etc.)
-
-        // Emit focus signals (these are state signals, not purely visual, so outside save/restore)
-        // Original placement is fine as they relate to the logical state of the tab.
-        // This part was outside the painter.save/restore block in your original code, which is fine.
-        // However, the focus signals were inside the `if (i == currentIndex())` block in your original code.
-        // I've kept them there as it seems logical to only emit focus for the current tab.
-        // If they were meant to be outside, they should be moved.
-        // The provided snippet in the prompt had them inside the `if (i == currentIndex())` block.
+        painter.restore();
+    };
+    for (int i = 0; i < count(); ++i) {
+        if (i != draggedTabIndex) {
+            paintTab(i);
+        }
     }
+    // Keep the dragged tab above its neighbors and below the shared edge fade.
+    if (draggedTabIndex >= 0) {
+        paintTab(draggedTabIndex);
+    }
+
+    paintEdgeFades(painter);
 }
 
 void CustomTabBar::mouseMoveEvent(QMouseEvent *event) {
+    if (!(event->buttons() & Qt::LeftButton)) {
+        clearTabGesture();
+    } else if (isMovable() && (pressedTabIndex >= 0 || draggedTabIndex >= 0)) {
+        if (draggedTabIndex >= 0) {
+            dragTabTo(event->pos().x());
+        } else if (isTabEnabled(pressedTabIndex) && count() > 1
+                   && qAbs(event->pos().x() - tabPressPosition.x()) >= QApplication::startDragDistance()) {
+            draggedTabIndex = pressedTabIndex;
+            pressedTabIndex = -1;
+            hoveredCloseButtonIndex = -1;
+            draggedTabLeft = event->pos().x() - tabGrabOffset;
+            animateTabScroll(0);
+            setCurrentIndex(draggedTabIndex);
+            dragTabTo(event->pos().x());
+        }
+        // The custom painter handles the moving tab. Qt still owns the tab order.
+        event->accept();
+        return;
+    }
+
     int oldHoverIndex = hoveredCloseButtonIndex;
     hoveredCloseButtonIndex = -1; // Reset
 
+    const QRect viewport = visibleTabsRect();
     for (int i = 0; i < count(); ++i) {
-        if (getCloseButtonRect(i).contains(event->pos())) {
+        if (closeButtonRect(displayedTabRect(i), viewport).contains(event->pos())) {
             hoveredCloseButtonIndex = i;
             break;
         }
@@ -481,21 +747,143 @@ void CustomTabBar::mouseMoveEvent(QMouseEvent *event) {
     QTabBar::mouseMoveEvent(event); // Call base implementation
 }
 
+void CustomTabBar::dragTabTo(int pointerX) {
+    const QRect viewport = visibleTabsRect();
+    if (viewport.isEmpty() || draggedTabIndex < 0) {
+        return;
+    }
+
+    draggedTabLeft = qBound(viewport.left(), pointerX, viewport.right()) - tabGrabOffset;
+    const QRect draggedTab = displayedTabRect(draggedTabIndex);
+    const bool movingLeft = draggedTab.left() < tabRect(draggedTabIndex).left() + tabPaintOffset();
+    const int direction = movingLeft ? -1 : 1;
+    const int step = isRightToLeft() ? -direction : direction;
+    while (draggedTabIndex >= 0) {
+        const int neighbor = draggedTabIndex + step;
+        if (neighbor < 0 || neighbor >= count()) {
+            break;
+        }
+        const QRect neighborTab = displayedTabRect(neighbor);
+        if (!viewport.intersects(neighborTab)
+            || (movingLeft ? draggedTab.left() >= neighborTab.center().x()
+                           : draggedTab.right() <= neighborTab.center().x())) {
+            break;
+        }
+
+        // Move each neighbor across the dragged tab as its midpoint is crossed.
+        const int previousIndex = draggedTabIndex;
+        draggedTabIndex = neighbor;
+        moveTab(neighbor, previousIndex);
+    }
+    update();
+}
+
+void CustomTabBar::clearTabGesture() {
+    pressedTabIndex = -1;
+    if (draggedTabIndex >= 0) {
+        draggedTabIndex = -1;
+        update();
+    }
+}
+
 void CustomTabBar::mousePressEvent(QMouseEvent *event) {
-    if (!tabsViewportRect().contains(event->pos())) {
+    const bool leftClick = event->button() == Qt::LeftButton;
+    if (leftClick) {
+        clearTabGesture();
+        forwardedTabPress = false;
+    }
+    const QRect viewport = visibleTabsRect();
+    const auto *right = rightEdgeButton();
+    const bool overRightButton = right && right->isVisible()
+        && !right->testAttribute(Qt::WA_TransparentForMouseEvents) && right->geometry().contains(event->pos());
+    if (!viewport.contains(event->pos()) || overRightButton) {
         event->accept();
         return;
     }
-    if (event->button() == Qt::LeftButton) {
+    if (leftClick) {
         for (int i = 0; i < count(); ++i) {
-            if (getCloseButtonRect(i).contains(event->pos())) {
+            if (closeButtonRect(displayedTabRect(i), viewport).contains(event->pos())) {
                 emit tabCloseRequested(i); // Emit standard QTabBar signal
                 event->accept();
                 return; // Event handled
             }
         }
+        pressedTabIndex = tabAt(event->pos() - QPoint(tabPaintOffset(), 0));
+        tabPressPosition = event->pos();
+
+        const int clickedIndex = pressedTabIndex;
+        const int previousX = tabRect(clickedIndex).x() + displayedScrollOffset;
+        tabGrabOffset = event->pos().x() - displayedTabRect(clickedIndex).x();
+        const auto overHiddenButton = [event](const QToolButton *button) {
+            return button && button->isVisible() && button->testAttribute(Qt::WA_TransparentForMouseEvents)
+                && button->geometry().contains(event->pos());
+        };
+        if (clickedIndex != tabAt(event->pos()) || overHiddenButton(leftEdgeButton()) || overHiddenButton(right)) {
+            // Use the visible tab position, including where an arrow used to sit.
+            emit tabBarClicked(clickedIndex);
+            if (clickedIndex >= 0 && isTabEnabled(clickedIndex)) {
+                setCurrentIndex(clickedIndex);
+            }
+            event->accept();
+        } else {
+            forwardedTabPress = true;
+            QTabBar::mousePressEvent(event);
+        }
+        if (clickedIndex >= 0 && clickedIndex == currentIndex() && tabsViewportRect() != rect()) {
+            animateTabScroll(previousX - tabRect(clickedIndex).x());
+        }
+        return;
     }
     QTabBar::mousePressEvent(event); // Call base implementation for other tab interactions
+}
+
+void CustomTabBar::mouseReleaseEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton) {
+        QTabBar::mouseReleaseEvent(event);
+        return;
+    }
+
+    const int clickedIndex = pressedTabIndex;
+    const int previousX = tabRect(clickedIndex).x() + displayedScrollOffset;
+    if (draggedTabIndex >= 0) {
+        dragTabTo(event->pos().x());
+    }
+    clearTabGesture();
+    const bool isClick = clickedIndex >= 0 && (event->pos() - tabPressPosition).manhattanLength()
+        < QApplication::startDragDistance();
+    if (forwardedTabPress) {
+        forwardedTabPress = false;
+        QTabBar::mouseReleaseEvent(event);
+    } else {
+        event->accept();
+    }
+    if (isClick && currentIndex() == clickedIndex && isTabEnabled(clickedIndex)) {
+        selectAndRevealTab(clickedIndex, previousX);
+    }
+}
+
+void CustomTabBar::selectAndRevealTab(int index, int previousX) {
+    const QRect viewport = tabsViewportRect();
+    {
+        // Use the full space occupied by the arrows when Qt reveals the tab.
+        QScopedValueRollback<bool> fullWidth(scrollStyle->reserveFullButtonWidth, viewport != rect());
+        if (index != currentIndex()) {
+            setCurrentIndex(index);
+        } else {
+            const QRect tab = tabRect(index);
+            if (viewport != rect() && !viewport.contains(tab) && viewport.intersects(tab)
+                && tab.width() <= viewport.width()) {
+                // Qt only reveals a tab on selection changes or layout. Refresh
+                // its reveal position when the clipped tab is already selected.
+                QResizeEvent layoutPass(size(), size());
+                QTabBar::resizeEvent(&layoutPass);
+            }
+        }
+    }
+
+    if (viewport != rect()) {
+        animateTabScroll(previousX - tabRect(index).x());
+    }
 }
 
 void CustomTabBar::leaveEvent(QEvent *event) {
@@ -508,18 +896,66 @@ void CustomTabBar::leaveEvent(QEvent *event) {
 
 void CustomTabBar::resizeEvent(QResizeEvent *event) {
     QTabBar::resizeEvent(event);
-    positionCurveWidgets();
+    positionEdgeWidgets();
+}
+
+void CustomTabBar::tabInserted(int index) {
+    clearTabGesture();
+    QTabBar::tabInserted(index);
+}
+
+void CustomTabBar::tabRemoved(int index) {
+    clearTabGesture();
+    QTabBar::tabRemoved(index);
+}
+
+void CustomTabBar::tabLayoutChange() {
+    animateTabScroll(0);
+    QTabBar::tabLayoutChange();
+    updateNavigationButtons();
+
+    // Qt can restore its default arrows whenever the tabs are laid out.
+    static const QIcon leftIcon(":/icons/angle_left.png");
+    static const QIcon rightIcon(":/icons/angle_right.png");
+    for (auto *button : {leftScrollButton, rightScrollButton}) {
+        if (button) {
+            const bool pointsLeft = (button == leftScrollButton) != isRightToLeft();
+            const QIcon &icon = pointsLeft ? leftIcon : rightIcon;
+            button->setArrowType(Qt::NoArrow);
+            if (button->icon().cacheKey() != icon.cacheKey()) {
+                button->setIcon(icon);
+            }
+        }
+    }
+    positionEdgeWidgets();
+}
+
+bool CustomTabBar::event(QEvent *event) {
+    if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide) {
+        clearTabGesture();
+    }
+    return QTabBar::event(event);
 }
 
 bool CustomTabBar::eventFilter(QObject *obj, QEvent *event) {
-    // Check if the object is one of the scroll buttons
-    if (obj->objectName() == "ScrollLeftButton" || obj->objectName() == "ScrollRightButton") {
-        if (event->type() == QEvent::Show) {
+    if (obj == leftScrollButton || obj == rightScrollButton) {
+        const auto type = event->type();
+        if (type == QEvent::Show) {
             emit scrollbuttonActivate();
-        } else if (event->type() == QEvent::Hide) {
+        } else if (type == QEvent::Hide) {
             emit scrollbuttonInactivate();
+        } else if (type == QEvent::EnabledChange) {
+            // Qt also sets these states when recalculating the scroll offset.
+            QTimer::singleShot(0, this, &CustomTabBar::updateNavigationButtons);
         }
-        QTimer::singleShot(0, this, [this]() { positionCurveWidgets(); });
+        if (type == QEvent::Show || type == QEvent::Hide || type == QEvent::Move || type == QEvent::Resize) {
+            QTimer::singleShot(0, this, [this]() {
+                positionEdgeWidgets();
+                updateEdgeFades();
+                updateNavigationButtons();
+                update();
+            });
+        }
     }
     // Ensure the base class processes the event too
     return QTabBar::eventFilter(obj, event);

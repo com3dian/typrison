@@ -27,6 +27,14 @@ public:
         setFixedWidth(8);
     }
 
+    void setTabColor(const QColor &color) {
+        if (tabColor == color) {
+            return;
+        }
+        tabColor = color;
+        update();
+    }
+
 protected:
     // Override paintEvent to customize drawing
     void paintEvent(QPaintEvent *event) override {
@@ -57,15 +65,18 @@ protected:
 
         path.closeSubpath();
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor("#2c2c2c"));  // Background color for selected tab
+        painter.setBrush(tabColor);
         painter.drawPath(path);
 
         // Draw border by setting a pen
-        QPen borderPen(QColor("#2c2c2c"), 2); 
+        QPen borderPen(tabColor, 2);
         painter.setPen(borderPen);
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(path);
     }
+
+private:
+    QColor tabColor{"#2C2C2C"};
 };
 
 #endif // PAINTLEFTEDGEWIDGET_H

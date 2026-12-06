@@ -53,7 +53,8 @@ TrafficLightWidget::TrafficLightWidget(QWidget *parent) : QWidget(parent) {
     connect(closeButton, &QPushButton::clicked, this, &TrafficLightWidget::closeButtonClicked);
     
     QHBoxLayout *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(8, 0, 8, 0);
+    // The adjacent tab corner already provides the spacing on the left.
+    layout->setContentsMargins(0, 0, 8, 0);
     layout->setSpacing(10);
     
     layout->addWidget(minimalButton);

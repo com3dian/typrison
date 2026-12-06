@@ -5,6 +5,7 @@ PlaintextViewTab
 */
 
 #include "plaintextviewtab.h"
+#include "editortoolbar.h"
 
 
 PlaintextViewTab::PlaintextViewTab(const QString &content, const QString &filePath, QWidget *parent)
@@ -14,14 +15,11 @@ PlaintextViewTab::PlaintextViewTab(const QString &content, const QString &filePa
 {
     // Remove currentFilePath initialization as it's handled by BaseTextEditTab
     globalLayout = new QHBoxLayout(this);
-    leftLayout = new QVBoxLayout();
     topLeftLayout = new QHBoxLayout();
     bottomLeftLayout = new QHBoxLayout();
 
     globalLayout->setContentsMargins(0, 0, 0, 0);
     globalLayout->setSpacing(0);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(0);
     topLeftLayout->setContentsMargins(0, 0, 0, 0);
     topLeftLayout->setSpacing(16);
     bottomLeftLayout->setContentsMargins(0, 0, 0, 0);
@@ -45,17 +43,16 @@ PlaintextViewTab::PlaintextViewTab(const QString &content, const QString &filePa
     margins.setTop(8); // Set the desired top margin
     topLeftWidget->setContentsMargins(margins);
 
-    setupTextEdit(content);
+    bottomLeftLayout->addWidget(textEdit);
+    auto *editorArea = new QWidget(this);
+    editorArea->setLayout(bottomLeftLayout);
+    globalLayout->addWidget(editorArea, 1);
+    globalLayout->addWidget(vScrollBar);
+    auto *toolbar = new EditorToolbar(textEdit, vScrollBar, topLeftWidget, editorArea);
+
+    setupTextEdit(content, toolbar->openingInset(16));
     setupScrollBar();
     syncScrollBar();
-
-    bottomLeftLayout->addWidget(textEdit);
-
-    leftLayout->addWidget(topLeftWidget);
-    leftLayout->addLayout(bottomLeftLayout);
-
-    globalLayout->addLayout(leftLayout);
-    globalLayout->addWidget(vScrollBar);
 
     setLayout(globalLayout);
     connect(textEdit, &PlaintextEdit::onPlaintextSearch, searchWidget, &SearchWidget::handleSearch);
@@ -64,15 +61,18 @@ PlaintextViewTab::PlaintextViewTab(const QString &content, const QString &filePa
     connect(searchWidget, &SearchWidget::onSearch, textEdit, &PlaintextEdit::search);
     connect(searchWidget, &SearchWidget::onClear, textEdit, &PlaintextEdit::clearSearch);
     connect(searchWidget, &SearchWidget::onSearchPrev, textEdit, &PlaintextEdit::searchPrev);
+    connect(searchWidget, &SearchWidget::onSearch, toolbar, &EditorToolbar::revealSearchResult);
+    connect(searchWidget, &SearchWidget::onSearchPrev, toolbar, &EditorToolbar::revealSearchResult);
 }
 
-void PlaintextViewTab::setupTextEdit(const QString &content) {
+void PlaintextViewTab::setupTextEdit(const QString &content, int topMargin) {
     textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     textEdit->load(content);
     textEdit->setStyleSheet(
         "QTextEdit {"
         "   background-color: transparent;"
         "   border: none;"
+        "   color: #FFFFFF;"
         "}"
         );
     textEdit->setMinimumWidth(480); // Adjust the minimum width as needed
@@ -81,11 +81,12 @@ void PlaintextViewTab::setupTextEdit(const QString &content) {
     QTextDocument *doc = textEdit->document();
     QTextFrame *rootFrame = doc->rootFrame();
     QTextFrameFormat format = rootFrame->frameFormat();
-    format.setTopMargin(16);
+    format.setTopMargin(topMargin);
     format.setBottomMargin(16);
     format.setLeftMargin(16);
     format.setRightMargin(16);
     rootFrame->setFrameFormat(format);
+    doc->clearUndoRedoStacks();
 }
 
 void PlaintextViewTab::setupScrollBar() {

@@ -26,6 +26,50 @@ The main window widget holding everthing in the app.
 #include <QUrl>
 #include <QVariantAnimation>
 
+class FileTreeClip final : public QWidget
+{
+public:
+    FileTreeClip(QWidget *tree, QWidget *parent)
+        : QWidget(parent), tree(tree)
+    {
+        tree->setParent(this);
+        setSizePolicy(tree->sizePolicy());
+    }
+
+    QSize sizeHint() const override { return tree->sizeHint(); }
+
+    QSize minimumSizeHint() const override {
+        QSize minimum = tree->minimumSizeHint().expandedTo(tree->minimumSize());
+        if (animationWidth >= 0) {
+            minimum.setWidth(0);
+        }
+        return minimum;
+    }
+
+    void setAnimationWidth(int width) {
+        animationWidth = width;
+        positionTree();
+        updateGeometry();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QWidget::resizeEvent(event);
+        positionTree();
+    }
+
+private:
+    QWidget *const tree;
+    int animationWidth = -1;
+
+    void positionTree() {
+        // A child widget is clipped to its parent's rectangle during the reveal.
+        const int treeWidth = animationWidth >= 0 ? animationWidth : width();
+        const int x = isRightToLeft() ? width() - treeWidth : 0;
+        tree->setGeometry(x, 0, treeWidth, height());
+    }
+};
+
 // Add this to your MainWindow constructor initialization list
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -97,7 +141,8 @@ MainWindow::MainWindow(QWidget *parent)
     centralSplitter->setCursor(Qt::ArrowCursor);
 
     folderTreeView = new FolderTreeViewWidget(this, "", projectManager);
-    centralSplitter->addWidget(folderTreeView);
+    fileTreeClip = new FileTreeClip(folderTreeView, this);
+    centralSplitter->addWidget(fileTreeClip);
 
     QWidget *editorWidget = new QWidget(this);
     QVBoxLayout *editorLayout = new QVBoxLayout;
@@ -196,9 +241,25 @@ MainWindow::MainWindow(QWidget *parent)
     connect(folderTreeView, &FolderTreeViewWidget::showContextMenuInMainWindow, this, &MainWindow::showContextMenu);
 
     // set up side panel button
+    sidebarAnimation = new QVariantAnimation(this);
+    sidebarAnimation->setDuration(180);
+    sidebarAnimation->setEasingCurve(QEasingCurve::InOutCubic);
+    connect(sidebarAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        if (sidebarAnimation->state() == QAbstractAnimation::Running) {
+            setFileTreeWidth(value.toInt());
+        }
+    });
+    connect(sidebarAnimation, &QVariantAnimation::finished, this, [this] {
+        finishFileTreeAnimation(sidebarAnimation->endValue().toInt());
+    });
+
     sidePanelButton->setEnabled(false);
     connect(sidePanelButton, &QPushButton::clicked, this, &MainWindow::toggleFileTreeView);
     connect(centralSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+        if (sidebarAnimation->state() == QAbstractAnimation::Running) {
+            sidebarAnimation->stop();
+            finishFileTreeAnimation(centralSplitter->sizes().value(0));
+        }
         if (centralSplitter->sizes().value(0) == 0) {
             sidePanelButton->setStyleSheet(
                 "QPushButton {"
@@ -463,7 +524,7 @@ void MainWindow::openProject(const QString &path)
 
     openFileTreeView();
     sidePanelButton->setVisible(true);
-    sidePanelButton->setEnabled(true);
+    sidePanelButton->setEnabled(sidebarAnimation->state() != QAbstractAnimation::Running);
     return;
 }
 
@@ -483,36 +544,64 @@ void MainWindow::onLastTabClosed() {
 }
 
 void MainWindow::toggleFileTreeView() {
-    QList<int> sizes = centralSplitter->sizes(); // Get current splitter sizes
+    setFileTreeOpen(!fileTreeIsOpen());
+}
+
+bool MainWindow::fileTreeIsOpen() const {
+    if (sidebarAnimation->state() == QAbstractAnimation::Running) {
+        return sidebarAnimation->endValue().toInt() > 0;
+    }
+    return centralSplitter->sizes().value(0) > 0;
+}
+
+void MainWindow::setFileTreeWidth(int width) {
+    const auto sizes = centralSplitter->sizes();
     const int totalWidth = sizes.value(0) + sizes.value(1);
-    auto animateSidebarTo = [this, totalWidth](int startWidth, int endWidth) {
-        auto *animation = new QVariantAnimation(this);
-        animation->setDuration(180);
-        animation->setStartValue(startWidth);
-        animation->setEndValue(endWidth);
-        animation->setEasingCurve(QEasingCurve::InOutCubic);
+    centralSplitter->setSizes({width, qMax(0, totalWidth - width)});
+}
 
-        sidePanelButton->setEnabled(false);
-        connect(animation, &QVariantAnimation::valueChanged, this,
-                [this, totalWidth](const QVariant &value) {
-                    const int sidebarWidth = value.toInt();
-                    centralSplitter->setSizes(
-                        {sidebarWidth, qMax(0, totalWidth - sidebarWidth)});
-                });
-        connect(animation, &QVariantAnimation::finished, this, [this]() {
-            sidePanelButton->setEnabled(true);
-        });
-        animation->start(QAbstractAnimation::DeleteWhenStopped);
-    };
-    
-    // Only calculate the previousSplitterPosition if sizes[0] is non-zero (i.e., left widget is visible)
-    if (sizes[0] != 0) {
-        // Save the current splitter position before hiding the left widget
-        previousSplitterPosition = static_cast<float>(sizes[0]) / centralSplitter->size().width();
+void MainWindow::finishFileTreeAnimation(int width) {
+    fileTreeClip->setAnimationWidth(-1);
+    // Apply zero again with the normal minimum so QSplitter records a collapse.
+    setFileTreeWidth(width);
+    sidePanelButton->setEnabled(true);
+}
 
-        // Hide the left widget and adjust the splitter size
-        // folderTreeView->toggleFileTreeView();
-        animateSidebarTo(sizes[0], 0);
+void MainWindow::setFileTreeOpen(bool open) {
+    if (fileTreeIsOpen() == open) {
+        return;
+    }
+    const auto sizes = centralSplitter->sizes();
+    const int startWidth = sizes.value(0);
+    const int totalWidth = startWidth + sizes.value(1);
+    if (totalWidth <= 0) {
+        return;
+    }
+
+    int openWidth;
+    int endWidth = 0;
+    if (open) {
+        const float position = previousSplitterPosition > 0 ? previousSplitterPosition : 0.166f;
+        const int minimumWidth = qMax(folderTreeView->minimumWidth(), folderTreeView->minimumSizeHint().width());
+        int maximumWidth = 0;
+        centralSplitter->getRange(1, nullptr, &maximumWidth);
+        openWidth = qMin(maximumWidth, qMax(minimumWidth, static_cast<int>(totalWidth * position)));
+        endWidth = openWidth;
+        previousSplitterPosition = 0.0;
+    } else {
+        openWidth = sidebarAnimation->state() == QAbstractAnimation::Running
+            ? sidebarAnimation->endValue().toInt() : startWidth;
+        previousSplitterPosition = static_cast<float>(openWidth) / totalWidth;
+    }
+
+    sidebarAnimation->stop();
+    fileTreeClip->setAnimationWidth(openWidth);
+    sidebarAnimation->setStartValue(startWidth);
+    sidebarAnimation->setEndValue(endWidth);
+    sidePanelButton->setEnabled(false);
+    sidebarAnimation->start();
+
+    if (!open) {
         sidePanelButton->setStyleSheet(
             "QPushButton {"
             "border: none;"
@@ -526,14 +615,6 @@ void MainWindow::toggleFileTreeView() {
             "}"
         );
     } else {
-        if (previousSplitterPosition == 0) {
-            previousSplitterPosition = 0.166;
-        }
-        // Restore sizes based on the stored previousSplitterPosition
-        animateSidebarTo(0, static_cast<int>(totalWidth * previousSplitterPosition));
-
-        // Reset previousSplitterPosition after restoring
-        previousSplitterPosition = 0.0;
         sidePanelButton->setStyleSheet(
             "QPushButton {"
             "border: none;"
@@ -1293,18 +1374,12 @@ void MainWindow::handleContextMenuSelection(const QString &action) {
 
 void MainWindow::openFileTreeView() {
     qDebug() << "MainWindow::openFileTreeView";
-    QList<int> sizes = centralSplitter->sizes();
-    if (sizes[0] == 0) {  // Only open if it's currently closed
-        toggleFileTreeView();
-    }
+    setFileTreeOpen(true);
 }
 
 void MainWindow::closeFileTreeView() {
     qDebug() << "MainWindow::closeFileTreeView";
-    QList<int> sizes = centralSplitter->sizes();
-    if (sizes[0] != 0) {  // Only close if it's currently open
-        toggleFileTreeView();
-    }
+    setFileTreeOpen(false);
 }
 
 void MainWindow::activatePrisonerModeFunc(int timeLimit, int wordGoal) {

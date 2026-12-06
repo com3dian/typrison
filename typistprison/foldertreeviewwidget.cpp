@@ -16,7 +16,81 @@
 #include <QFileDialog>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QIconEngine>
 #include <QLabel>
+#include <QStyledItemDelegate>
+
+namespace {
+constexpr QSize fileTreeIconSize(13, 13);
+constexpr int fileTreeIndentation = 10;
+constexpr int folderContentInset = 2;
+constexpr int fileContentInset = folderContentInset + 1;
+
+class SpacedIconEngine final : public QIconEngine {
+public:
+    SpacedIconEngine(const QIcon &icon, Qt::LayoutDirection direction, int spacing)
+        : icon(icon), direction(direction), spacing(spacing) {}
+
+    QIconEngine *clone() const override
+    {
+        return new SpacedIconEngine(icon, direction, spacing);
+    }
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        QRect iconRect = rect;
+        if (direction == Qt::RightToLeft) {
+            iconRect.adjust(spacing, 0, 0, 0);
+        } else {
+            iconRect.adjust(0, 0, -spacing, 0);
+        }
+        const QIcon::Mode iconMode = mode == QIcon::Selected ? QIcon::Normal : mode;
+        icon.paint(painter, iconRect, Qt::AlignCenter, iconMode, state);
+    }
+
+private:
+    QIcon icon;
+    Qt::LayoutDirection direction;
+    int spacing;
+};
+
+class FileTreeItemDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+protected:
+    void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
+    {
+        QStyledItemDelegate::initStyleOption(option, index);
+        const auto *tree = qobject_cast<const QTreeView *>(option->widget);
+        const auto *model = qobject_cast<const QFileSystemModel *>(index.model());
+        if (!tree || !model) {
+            return;
+        }
+
+        const bool isFolder = model->isDir(index);
+        if (option->features.testFlag(QStyleOptionViewItem::HasDecoration)) {
+            const int spacing = isFolder ? 2 : 3;
+            // Reserve the same column even when the icon artwork is narrower.
+            const int columnWidth = tree->iconSize().width() + spacing;
+            const int trailingSpace = columnWidth - option->decorationSize.width();
+            option->decorationSize.setWidth(columnWidth);
+            option->icon = QIcon(new SpacedIconEngine(option->icon, option->direction, trailingSpace));
+        }
+
+        if (!option->rect.isValid()) {
+            return;
+        }
+        // Place file icons beside their parent folder's leading edge.
+        const int leadingOffset = isFolder ? folderContentInset : fileContentInset - tree->indentation();
+        if (option->direction == Qt::RightToLeft) {
+            option->rect.adjust(0, 0, -leadingOffset, 0);
+        } else {
+            option->rect.adjust(leadingOffset, 0, 0, 0);
+        }
+    }
+};
+}
 
 FolderTreeViewWidget::FolderTreeViewWidget(QWidget *parent,
                    QString folderRoot,
@@ -46,8 +120,6 @@ FolderTreeViewWidget::FolderTreeViewWidget(QWidget *parent,
     layout->setSpacing(0);                    // No spacing between widgets
 
     fileTreeView = new QTreeView(this);
-    CustomTreeStyle *customStyle = new CustomTreeStyle(":/icons/angle_right.png", ":/icons/angle_down.png");
-    fileTreeView->setStyle(customStyle);
 
     setupButton();
     // Set up file tree view and add it to layout
@@ -105,8 +177,6 @@ void FolderTreeViewWidget::refresh(const QString &newFolderRoot) {
     }
 
     fileTreeView = new QTreeView(this);
-    CustomTreeStyle *customStyle = new CustomTreeStyle(":/icons/angle_right.png", ":/icons/angle_down.png");
-    fileTreeView->setStyle(customStyle);
 
     fileModel->setRootPath(folderRoot);
     setupButton();
@@ -165,7 +235,7 @@ void FolderTreeViewWidget::setupButton() {
             // "}"
             "   padding: 10px;"
     );
-    newFileButton->setFixedSize(13, 13);
+    newFileButton->setFixedSize(fileTreeIconSize);
     connect(newFileButton, &QPushButton::clicked, this, [this]() {
         addFile(); // Call without parameters (uses default behavior)
     });
@@ -184,7 +254,7 @@ void FolderTreeViewWidget::setupButton() {
             // "}"
             "   padding: 10px;"
     );
-    newFolderButton->setFixedSize(13, 13);
+    newFolderButton->setFixedSize(fileTreeIconSize);
     connect(newFolderButton, &QPushButton::clicked, this, [this]() {
         addFolder(); // Call without parameters (uses default behavior)
     });
@@ -203,7 +273,7 @@ void FolderTreeViewWidget::setupButton() {
             // "}"
             "   padding: 10px;"
     );
-    refreshButton->setFixedSize(13, 13);
+    refreshButton->setFixedSize(fileTreeIconSize);
     connect(refreshButton, &QPushButton::clicked, this, [this]() {
         QString projectRootPath = fileModel->rootPath();
         this->refresh(projectRootPath);
@@ -230,9 +300,17 @@ void FolderTreeViewWidget::setupButton() {
 }
 
 void FolderTreeViewWidget::setupFileTree() {
+    // Include Qt's one-pixel item margin in the gap between the chevron and the folder icon.
+    auto *customStyle = new CustomTreeStyle(":/icons/angle_right.png", ":/icons/angle_down.png", folderContentInset + 1);
+    customStyle->setParent(fileTreeView);
+    fileTreeView->setStyle(customStyle);
+
     // Set the model for the tree view
     fileTreeView->setModel(fileModel);
     fileTreeView->setRootIndex(fileModel->index(folderRoot));
+    fileTreeView->setIconSize(fileTreeIconSize);
+    fileTreeView->setIndentation(fileTreeIndentation);
+    fileTreeView->setItemDelegate(new FileTreeItemDelegate(fileTreeView));
 
     // Hide all columns except the first one (file name column)
     for (int i = 1; i < fileModel->columnCount(); ++i) {
@@ -257,7 +335,8 @@ void FolderTreeViewWidget::setupFileTree() {
         "QTreeView::item { "
         "    border: none; "
         "    border-radius: 0px; "
-        "    padding: 3px 0px; "
+        "    padding: 0px; "
+        "    min-height: 22px; "
         "    margin: 0px; "
         "}"
         "QTreeView::item:hover { "

@@ -56,7 +56,6 @@ private:
     QWidget *transparentLeftWidget;
 
     QSpacerItem *fixedSpacer1;
-    QSpacerItem *fixedSpacer2;
 
     bool isScrollbuttonActive;
 

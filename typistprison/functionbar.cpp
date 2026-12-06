@@ -27,7 +27,6 @@ FunctionBar::FunctionBar(QWidget *parent, CustomTabWidget *syncedTabWidget)
 
     QSpacerItem *spacer = new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum);
     fixedSpacer1 = new QSpacerItem(0, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
-    fixedSpacer2 = new QSpacerItem(1, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
 
     paintLeftEdgeWidget = new PaintLeftEdgeWidget(this);
     paintLeftEdgeWidget->setVisible(false);
@@ -48,7 +47,6 @@ FunctionBar::FunctionBar(QWidget *parent, CustomTabWidget *syncedTabWidget)
     mainLayout->addWidget(menuBar);            // Menu bar in the left
     mainLayout->addItem(fixedSpacer1);         // Spacer between menu bar & toggle button
     mainLayout->addWidget(toggleButton);       // Toggle button on the middle
-    mainLayout->addItem(fixedSpacer2);         // Spacer between menu bar & toggle button
     mainLayout->addWidget(transparentLeftWidget);
     mainLayout->addWidget(paintLeftEdgeWidget);
     mainLayout->addWidget(tabBar);             // Tab bar on the right
@@ -344,11 +342,9 @@ QList<QPushButton*> FunctionBar::getAllButtons() const {
 }
 
 void FunctionBar::showPaintCornerWidget() {
-    if (tabBar->isTabInsertionAnimating()) {
-        paintCornerWidget->setFullBlackMode(true);
-        return;
-    }
-    paintCornerWidget->setFullBlackMode(!tabBar->isRightmostVisibleTabSelected());
+    paintCornerWidget->setTabColor(tabBar->outerCornerColor(Qt::RightEdge));
+    paintCornerWidget->setFullBlackMode(tabBar->isTabInsertionAnimating()
+                                        || !tabBar->shouldPaintRightCorner());
 }
 
 void FunctionBar::hidePaintCornerWidget() {
@@ -356,16 +352,15 @@ void FunctionBar::hidePaintCornerWidget() {
         paintCornerWidgetOpacityEffect->setOpacity(1.0);
         paintCornerWidgetOpacityEffect->setEnabled(false);
     }
-    paintCornerWidget->setFullBlackMode(tabBar->isTabInsertionAnimating()
-                                        || !tabBar->isRightmostVisibleTabSelected());
+    showPaintCornerWidget();
 }
 
 void FunctionBar::animatePaintRightEdgeWidget() {
-    paintCornerWidget->setFullBlackMode(tabBar->isTabInsertionAnimating()
-                                        || !tabBar->isRightmostVisibleTabSelected());
+    showPaintCornerWidget();
 }
 
 void FunctionBar::showPaintLeftEdgeWidget() {
+    paintLeftEdgeWidget->setTabColor(tabBar->outerCornerColor(Qt::LeftEdge));
     paintLeftEdgeWidget->setVisible(true);
     transparentLeftWidget->setVisible(false);
 }
@@ -376,20 +371,13 @@ void FunctionBar::hidePaintLeftEdgeWidget() {
 }
 
 void FunctionBar::hideBothPaintCornerWidget() {
-    if (paintCornerWidgetOpacityEffect) {
-        paintCornerWidgetOpacityEffect->setOpacity(1.0);
-        paintCornerWidgetOpacityEffect->setEnabled(false);
-    }
-    paintCornerWidget->setFullBlackMode(tabBar->isTabInsertionAnimating()
-                                        || !tabBar->isRightmostVisibleTabSelected());
-
+    hidePaintCornerWidget();
     isScrollbuttonActive = true;
 }
 
 void FunctionBar::notHideBothPaintCornerWidget() {
     isScrollbuttonActive = false;
-    paintCornerWidget->setFullBlackMode(tabBar->isTabInsertionAnimating()
-                                        || !tabBar->isRightmostVisibleTabSelected());
+    showPaintCornerWidget();
 }
 
 void FunctionBar::mousePressEvent(QMouseEvent *event) {

@@ -1653,6 +1653,7 @@ void QMarkdownTextEdit::paintEvent(QPaintEvent *e) {
     QTextBlock block = firstVisibleBlock();
 
     QPainter painter(viewport());
+    painter.setClipRegion(e->region());
     const QRect viewportRect = viewport()->rect();
     // painter.fillRect(viewportRect, Qt::transparent);
     bool firstVisible = true;
@@ -1811,6 +1812,15 @@ void QMarkdownTextEdit::load(const QString &text)
     // Load plain text & render into markdown
     // qmarkdowntextedit will handle this: qmarkdowntextedit {line 1442}
     this->setText(text);
+}
+
+void QMarkdownTextEdit::setToolbarTopInset(int inset)
+{
+    QMargins margins = viewportMargins();
+    if (margins.top() != inset) {
+        margins.setTop(inset);
+        setViewportMargins(margins);
+    }
 }
 
 void QMarkdownTextEdit::changeFontSize(int delta) {

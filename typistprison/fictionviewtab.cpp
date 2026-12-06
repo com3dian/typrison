@@ -5,6 +5,7 @@ mot
 */
 
 #include "fictionviewtab.h"
+#include "editortoolbar.h"
 #include <QTabWidget>
 #include <QEnterEvent>
 #include <QEvent>
@@ -27,7 +28,6 @@ FictionViewTab::FictionViewTab(const QString &content,
 {
     // Remove currentFilePath initialization as it's handled by BaseTextEditTab
     globalLayout = new QHBoxLayout(this);
-    leftLayout = new QVBoxLayout();
     topLeftLayout = new QHBoxLayout();
     bottomLeftLayout = new QHBoxLayout();
 
@@ -68,8 +68,6 @@ FictionViewTab::FictionViewTab(const QString &content,
     
     globalLayout->setContentsMargins(0, 0, 0, 0);
     globalLayout->setSpacing(0);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(0);
     topLeftLayout->setContentsMargins(0, 0, 0, 0);
     topLeftLayout->setSpacing(16);
     bottomLeftLayout->setContentsMargins(0, 0, 0, 0);
@@ -108,10 +106,6 @@ FictionViewTab::FictionViewTab(const QString &content,
     margins.setTop(8); // Set the desired top margin
     topLeftWidget->setContentsMargins(margins);
 
-    setupTextEdit(content);
-    setupScrollBar();
-    syncScrollBar();
-
     // QSpacerItem *bottomLeftSpacer = new QSpacerItem(64, 20, QSizePolicy::Expanding, QSizePolicy::Maximum);
     // bottomLeftSpacer->setMaxWidth(160);
     QWidget *spacerWidgetLeft = new QWidget();
@@ -136,23 +130,19 @@ FictionViewTab::FictionViewTab(const QString &content,
     spaceAndCounterLayout->addWidget(wordCountHolder);
     spaceAndCounterWidget->setLayout(spaceAndCounterLayout);
 
-    QWidget *textEditWidget = new QWidget();
-    QVBoxLayout *textEditLayout = new QVBoxLayout;
-    textEditLayout->addWidget(textEdit);
-
-    // Set the layout's margins to zero
-    textEditLayout->setContentsMargins(0, 0, 0, 0);
-    textEditWidget->setLayout(textEditLayout);
-
     bottomLeftLayout->addWidget(spacerWidgetLeft);
     bottomLeftLayout->addWidget(textEdit);
     bottomLeftLayout->addWidget(spaceAndCounterWidget);
 
-    leftLayout->addWidget(topLeftWidget);
-    leftLayout->addLayout(bottomLeftLayout);
-
-    globalLayout->addLayout(leftLayout);
+    auto *editorArea = new QWidget(this);
+    editorArea->setLayout(bottomLeftLayout);
+    globalLayout->addWidget(editorArea, 1);
     globalLayout->addWidget(vScrollBar);
+    auto *toolbar = new EditorToolbar(textEdit, vScrollBar, topLeftWidget, editorArea);
+
+    setupTextEdit(content, toolbar->openingInset(128));
+    setupScrollBar();
+    syncScrollBar();
 
     setLayout(globalLayout);
     connect(sniperButton, &QPushButton::clicked, this, &FictionViewTab::activateSniperMode);
@@ -162,6 +152,8 @@ FictionViewTab::FictionViewTab(const QString &content,
     connect(searchWidget, &SearchWidget::onSearch, textEdit, &FictionTextEdit::search);
     connect(searchWidget, &SearchWidget::onClear, textEdit, &FictionTextEdit::clearSearch);
     connect(searchWidget, &SearchWidget::onSearchPrev, textEdit, &FictionTextEdit::searchPrev);
+    connect(searchWidget, &SearchWidget::onSearch, toolbar, &EditorToolbar::revealSearchResult);
+    connect(searchWidget, &SearchWidget::onSearchPrev, toolbar, &EditorToolbar::revealSearchResult);
     connect(textEdit, &FictionTextEdit::textChanged, this, &FictionViewTab::updateWordcount);
     connect(textEdit, &FictionTextEdit::showWikiAt, this, &FictionViewTab::showWikiFunc);
     connect(textEdit, &FictionTextEdit::hideWiki, this, &FictionViewTab::hideWikiFunc);
@@ -172,7 +164,7 @@ FictionViewTab::FictionViewTab(const QString &content,
     sniperButton->installEventFilter(this);
 }
 
-void FictionViewTab::setupTextEdit(const QString &content) {
+void FictionViewTab::setupTextEdit(const QString &content, int topMargin) {
     qDebug() << "FictionViewTab::setupTextEdit";
     textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     textEdit->load(content);
@@ -180,6 +172,7 @@ void FictionViewTab::setupTextEdit(const QString &content) {
         "QTextEdit {"
         "   background-color: transparent;"
         "   border: none;"
+        "   color: #FFFFFF;"
         "}"
         );
 
@@ -191,11 +184,13 @@ void FictionViewTab::setupTextEdit(const QString &content) {
     QTextDocument *doc = textEdit->document();
     QTextFrame *rootFrame = doc->rootFrame();
     QTextFrameFormat format = rootFrame->frameFormat();
-    format.setTopMargin(128);
+    format.setTopMargin(topMargin);
     format.setBottomMargin(256);
     format.setLeftMargin(16);
     format.setRightMargin(16);
     rootFrame->setFrameFormat(format);
+    // The opening inset is part of view setup. Undo starts with the first edit.
+    doc->clearUndoRedoStacks();
 }
 
 void FictionViewTab::setupScrollBar() {

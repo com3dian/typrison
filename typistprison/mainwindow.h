@@ -48,6 +48,9 @@ class MainWindow;
 }
 QT_END_NAMESPACE
 
+class FileTreeClip;
+class QVariantAnimation;
+
 static constexpr int RESIZE_MARGIN = 8;
 
 class MainWindow : public QMainWindow
@@ -88,6 +91,8 @@ private:
     int untitledCount;
     CustomTabWidget *customTabWidget;
     FolderTreeViewWidget *folderTreeView;
+    FileTreeClip *fileTreeClip;
+    QVariantAnimation *sidebarAnimation;
     QSplitter *centralSplitter;
     float previousSplitterPosition;
     ProjectManager *projectManager;
@@ -121,6 +126,10 @@ private:
     void createNewTab(const QString &tabName);
     void onLastTabClosed();
     void toggleFileTreeView();
+    bool fileTreeIsOpen() const;
+    void setFileTreeOpen(bool open);
+    void setFileTreeWidth(int width);
+    void finishFileTreeAnimation(int width);
     void minimizeWindow();
     void maximizeWindow();
     void closeWindow();

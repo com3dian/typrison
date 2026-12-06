@@ -26,18 +26,27 @@ public:
     explicit MarkdownViewTab(const QString &content, const QString &filePath, QWidget *parent = nullptr);
     QString getTextContent() const override;
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
+
 private:
     QMarkdownTextEdit *textEdit;
     QString currentFilePath;
     QScrollBar *vScrollBar;
     QHBoxLayout *globalLayout;
-    QVBoxLayout *leftLayout;
     QHBoxLayout *topLeftLayout;
     QHBoxLayout *bottomLeftLayout;
+    int toolbarInset = 0;
+    bool syncingScrollBar = false;
 
     void setupTextEdit(const QString &content);
     void setupScrollBar();
     void syncScrollBar();
+    void setScrollPosition(int position);
+    void updateScrollBar(int position);
+    bool scrollWithWheel(QWheelEvent *event);
+    int lineScrollStep() const;
     void activateHighlightMode();
     void deactivateHighlightMode();
     void editContent();

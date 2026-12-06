@@ -50,7 +50,6 @@ private:
     QScrollBar *vScrollBar;
     HoverButton *sniperButton;
     QHBoxLayout *globalLayout;
-    QVBoxLayout *leftLayout;
     QHBoxLayout *topLeftLayout;
     QHBoxLayout *bottomLeftLayout;
     QLabel *wordCountLabel;
@@ -67,7 +66,7 @@ private:
     QRegularExpression cjkRegex;
     InstructionFrame *instructionFrame = nullptr;
 
-    void setupTextEdit(const QString &content);
+    void setupTextEdit(const QString &content, int topMargin);
     void setupScrollBar();
     void syncScrollBar();
     void activateSniperMode();

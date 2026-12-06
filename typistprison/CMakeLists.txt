@@ -55,6 +55,8 @@ set(PROJECT_SOURCES
     customtabwidget.h
     searchWidget.cpp
     searchWidget.h
+    editortoolbar.cpp
+    editortoolbar.h
     qownlanguagedata.cpp
     qownlanguagedata.h
     fontmanager.cpp
