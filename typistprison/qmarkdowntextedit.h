@@ -69,13 +69,11 @@ public:
     void search(const QString &searchString);
     void searchPrev(const QString &searchString);
     void clearSearch();
-    void setToolbarTopInset(int inset);
 
 public Q_SLOTS:
     void duplicateText();
     void setText(const QString &text);
     void setPlainText(const QString &text);
-    void adjustRightMargin();
     void hide();
     bool openLinkAtCursorPosition();
     bool handleBackspaceEntered();

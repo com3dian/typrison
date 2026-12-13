@@ -597,9 +597,14 @@ void CustomTabBar::paintEvent(QPaintEvent *event) {
         emit lastTabNoFocus();
     }
     if (viewport.isEmpty()) {
+        if (!tabFootprint.isEmpty()) {
+            tabFootprint = {};
+            emit activeTabFootprintChanged();
+        }
         return;
     }
 
+    QRect footprint;
     const bool tabsOverflow = viewport != rect();
     // Join the outer curves by painting the selected tab under the arrows.
     const int selectedBackgroundLeft = tabsOverflow && selectedAtLeftEdge
@@ -655,6 +660,12 @@ void CustomTabBar::paintEvent(QPaintEvent *event) {
 
             path.closeSubpath();
 
+            footprint = path.boundingRect().toAlignedRect();
+            if (painter.hasClipping())
+                footprint = footprint.intersected(painter.clipBoundingRect().toAlignedRect());
+            if (!footprint.intersects(rect()))
+                footprint = {};
+
             painter.setPen(Qt::NoPen);
             painter.setBrush(selectedTabBackground);
             painter.drawPath(path);
@@ -707,6 +718,10 @@ void CustomTabBar::paintEvent(QPaintEvent *event) {
     }
 
     paintEdgeFades(painter);
+    if (footprint != tabFootprint) {
+        tabFootprint = footprint;
+        emit activeTabFootprintChanged();
+    }
 }
 
 void CustomTabBar::mouseMoveEvent(QMouseEvent *event) {

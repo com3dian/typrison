@@ -6,10 +6,30 @@ mot
 
 #include "fictionviewtab.h"
 #include "editortoolbar.h"
+#include <QPainter>
 #include <QTabWidget>
-#include <QEnterEvent>
-#include <QEvent>
 
+namespace {
+void styleToolbarButton(HoverButton *button, const QString &iconPath)
+{
+    QPixmap glyph(iconPath);
+    {
+        QPainter painter(&glyph);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(glyph.rect(), QColor("#5A5A5A"));
+    }
+    const QIcon icon(glyph);
+    const QString style = QStringLiteral(
+        "QPushButton {"
+        " padding: 2px 14px; color: #5A5A5A; background: #262626;"
+        " border: 1px solid #5A5A5A; border-radius: 6px; text-align: left;"
+        "}"
+        "QPushButton:hover, QPushButton:focus { color: #E5E5E5; border-color: #BDBDBD; }"
+        "QPushButton:pressed { background: #3C3C3C; }");
+    button->setSilentBehavior(style, icon);
+    button->setHoverBehavior(style, QIcon(iconPath));
+}
+}
 
 FictionViewTab::FictionViewTab(const QString &content,
                                const QString &filePath,
@@ -81,12 +101,12 @@ FictionViewTab::FictionViewTab(const QString &content,
 
     // add prisoner button
     prisonerButton = new HoverButton("Prisoner", this);
-    prisonerButton->setIcons(QIcon(":/icons/emptyicon.png"), QIcon(":/icons/prisoner.png"));
+    styleToolbarButton(prisonerButton, QStringLiteral(":/icons/prisoner.png"));
     prisonerButton->setLayoutDirection(Qt::RightToLeft);
 
     // sniper button
     sniperButton = new HoverButton("Sniper", this);
-    sniperButton->setIcons(QIcon(":/icons/emptyicon.png"), QIcon(":/icons/sniper.png"));
+    styleToolbarButton(sniperButton, QStringLiteral(":/icons/sniper.png"));
     sniperButton->setLayoutDirection(Qt::RightToLeft);
     
     textEdit = new FictionTextEdit(this, projectManager, prisonerManager);
@@ -138,9 +158,9 @@ FictionViewTab::FictionViewTab(const QString &content,
     editorArea->setLayout(bottomLeftLayout);
     globalLayout->addWidget(editorArea, 1);
     globalLayout->addWidget(vScrollBar);
-    auto *toolbar = new EditorToolbar(textEdit, vScrollBar, topLeftWidget, editorArea);
+    toolbar = new EditorToolbar(textEdit, topLeftWidget, editorArea);
 
-    setupTextEdit(content, toolbar->openingInset(128));
+    setupTextEdit(content);
     setupScrollBar();
     syncScrollBar();
 
@@ -158,13 +178,9 @@ FictionViewTab::FictionViewTab(const QString &content,
     connect(textEdit, &FictionTextEdit::showWikiAt, this, &FictionViewTab::showWikiFunc);
     connect(textEdit, &FictionTextEdit::hideWiki, this, &FictionViewTab::hideWikiFunc);
     connect(prisonerButton, &QPushButton::clicked, this, &FictionViewTab::activatePrisonerMode);
-    
-    // Install event filters for hover detection on buttons
-    prisonerButton->installEventFilter(this);
-    sniperButton->installEventFilter(this);
 }
 
-void FictionViewTab::setupTextEdit(const QString &content, int topMargin) {
+void FictionViewTab::setupTextEdit(const QString &content) {
     qDebug() << "FictionViewTab::setupTextEdit";
     textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     textEdit->load(content);
@@ -184,12 +200,12 @@ void FictionViewTab::setupTextEdit(const QString &content, int topMargin) {
     QTextDocument *doc = textEdit->document();
     QTextFrame *rootFrame = doc->rootFrame();
     QTextFrameFormat format = rootFrame->frameFormat();
-    format.setTopMargin(topMargin);
+    format.setTopMargin(128);
     format.setBottomMargin(256);
     format.setLeftMargin(16);
     format.setRightMargin(16);
     rootFrame->setFrameFormat(format);
-    // The opening inset is part of view setup. Undo starts with the first edit.
+    // The writing margins are part of view setup. Undo starts with the first edit.
     doc->clearUndoRedoStacks();
 }
 
@@ -395,6 +411,7 @@ void FictionViewTab::activatePrisonerMode() {
 
     // Create and show the prisoner dialog
     PrisonerDialog dialog(this);
+    toolbar->trackPopup(&dialog);
     connect(&dialog, &PrisonerDialog::prisonerSettings,
             this, [&](int wordGoal, int timeLimit) {
         // Handle the prisoner settings here
@@ -446,6 +463,7 @@ void FictionViewTab::deactivatePrisonerMode() {
     // Show escape confirmation dialog
     blockDeactivationEscape = true;
     activeEscapeDialog = new EscapePrisonerDialog(this);
+    toolbar->trackPopup(activeEscapeDialog);
     connect(activeEscapeDialog, &QObject::destroyed, this, [this]() {
         activeEscapeDialog = nullptr;
         blockDeactivationEscape = false;
@@ -592,87 +610,4 @@ void FictionViewTab::showWikiFunc(const QString &wikiContent, QPoint lastMousePo
 void FictionViewTab::hideWikiFunc() {
     qDebug() << "FictionViewTab::hideWikiFunc";
     emit hideWiki();
-}
-
-void FictionViewTab::showInstructionPopup(const QString &text, QWidget *button) {
-    // Create InstructionFrame if it doesn't exist
-    if (!instructionFrame) {
-        instructionFrame = new InstructionFrame(this);
-    }
-
-    // Set the instruction text
-    instructionFrame->setText(text);
-
-    // Get button position in global coordinates
-    QPoint buttonGlobalPos = button->mapToGlobal(QPoint(0, 0));
-    QPoint buttonPos = this->mapFromGlobal(buttonGlobalPos);
-    
-    // Position the frame below the button with a small offset
-    QPoint popupPos = buttonPos + QPoint(0, button->height() + 8);
-
-    // Ensure the frame stays within window bounds
-    QSize frameSize = instructionFrame->sizeHint();
-    QSize windowSize = this->size();
-
-    // Adjust x-coordinate if needed
-    if (popupPos.x() + frameSize.width() > windowSize.width()) {
-        popupPos.setX(windowSize.width() - frameSize.width());
-    }
-    if (popupPos.x() < 0) {
-        popupPos.setX(0);
-    }
-
-    // Adjust y-coordinate if needed (show above button if below doesn't fit)
-    if (popupPos.y() + frameSize.height() > windowSize.height()) {
-        popupPos.setY(buttonPos.y() - frameSize.height() - 8);
-    }
-    if (popupPos.y() < 0) {
-        popupPos.setY(0);
-    }
-
-    instructionFrame->move(popupPos);
-    instructionFrame->raise();
-    FadeAnimationUtil::fadeIn(instructionFrame, 150);
-}
-
-void FictionViewTab::hideInstructionPopup() {
-    if (instructionFrame) {
-        FadeAnimationUtil::fadeOut(instructionFrame, 150);
-    }
-}
-
-bool FictionViewTab::eventFilter(QObject *obj, QEvent *event) {
-    if (obj == prisonerButton) {
-        QString instructionText;
-        if (event->type() == QEvent::Enter) {
-            if (this->isInPrisonerMode()) {
-                instructionText = 
-                    "Escape Prisoner Mode: Unsaved progress will be lost "
-                    "if you haven't completed your goal.";
-            } else {
-                instructionText = 
-                    "Prisoner Mode: Your progress will be saved first, "
-                    "then the editor locks. Set a word goal and/or time "
-                    "limit. Unlock by completing the challenge.";
-            }
-            
-            showInstructionPopup(instructionText, prisonerButton);
-            return false; // Let the event continue to HoverButton
-        } else if (event->type() == QEvent::Leave) {
-            hideInstructionPopup();
-            return false;
-        }
-    } else if (obj == sniperButton) {
-        if (event->type() == QEvent::Enter) {
-            QString instructionText = 
-                "Sniper Mode: Highlights your current paragraph and centers it.";
-            showInstructionPopup(instructionText, sniperButton);
-            return false; // Let the event continue to HoverButton
-        } else if (event->type() == QEvent::Leave) {
-            hideInstructionPopup();
-            return false;
-        }
-    }
-    
-    return QWidget::eventFilter(obj, event);
 }

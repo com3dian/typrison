@@ -35,7 +35,7 @@ private:
     QHBoxLayout *topLeftLayout;
     QHBoxLayout *bottomLeftLayout;
 
-    void setupTextEdit(const QString &content, int topMargin);
+    void setupTextEdit(const QString &content);
     void setupScrollBar();
     void syncScrollBar();
     void activateHighlightMode();

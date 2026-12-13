@@ -82,18 +82,6 @@ QMarkdownTextEdit::QMarkdownTextEdit(QWidget *parent, bool initHighlighter)
     //    ); new QShortcut( QKeySequence( "Ctrl+Alt+Down" ), this, SLOT(
     //    duplicateText() ) );
 
-    // add a layout to the widget
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->addStretch();
-    this->setLayout(layout);
-
-    // add the hidden search widget
-    // _searchWidget = new QPlainTextEditSearchWidget(this);
-    // this->layout()->addWidget(_searchWidget);
-
-    connect(this, &QPlainTextEdit::textChanged, this,
-            &QMarkdownTextEdit::adjustRightMargin);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this,
             &QMarkdownTextEdit::centerTheCursor);
     // connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int) {
@@ -108,9 +96,6 @@ QMarkdownTextEdit::QMarkdownTextEdit(QWidget *parent, bool initHighlighter)
         auto areaToUpdate = oldArea | newArea;
         viewport()->update(areaToUpdate.toRect());
     });
-
-    // workaround for disabled signals up initialization
-    QTimer::singleShot(300, this, &QMarkdownTextEdit::adjustRightMargin);
 
     QPalette palette = this->palette();
     palette.setColor(QPalette::Highlight, QColor("#84e0a5"));
@@ -155,19 +140,6 @@ void QMarkdownTextEdit::setHighlightingEnabled(bool enabled) {
 bool QMarkdownTextEdit::highlightingEnabled() const {
     qDebug() << __func__;
     return _highlightingEnabled && _highlighter != nullptr;
-}
-
-/**
- * Leave a little space on the right side if the document is too long, so
- * that the search buttons don't get visually blocked by the scroll bar
- */
-void QMarkdownTextEdit::adjustRightMargin() {
-    qDebug() << __func__;
-    QMargins margins = layout()->contentsMargins();
-    const int rightMargin =
-        document()->size().height() > viewport()->size().height() ? 24 : 0;
-    margins.setRight(rightMargin);
-    layout()->setContentsMargins(margins);
 }
 
 bool QMarkdownTextEdit::eventFilter(QObject *obj, QEvent *event) {
@@ -1426,7 +1398,6 @@ void QMarkdownTextEdit::setPlainText(const QString &text) {
         _highlighter->clearDirtyBlocks();
 
     QPlainTextEdit::setPlainText(text);
-    adjustRightMargin();
 }
 
 /**
@@ -1812,15 +1783,6 @@ void QMarkdownTextEdit::load(const QString &text)
     // Load plain text & render into markdown
     // qmarkdowntextedit will handle this: qmarkdowntextedit {line 1442}
     this->setText(text);
-}
-
-void QMarkdownTextEdit::setToolbarTopInset(int inset)
-{
-    QMargins margins = viewportMargins();
-    if (margins.top() != inset) {
-        margins.setTop(inset);
-        setViewportMargins(margins);
-    }
 }
 
 void QMarkdownTextEdit::changeFontSize(int delta) {

@@ -1,282 +1,174 @@
 #include "searchWidget.h"
-#include <QPalette>
+
+#include <QApplication>
+#include <QFocusEvent>
 #include <QKeyEvent>
-#include <QScreen>
-#include <QGuiApplication>
+#include <QPalette>
+#include <QPainter>
+#include <QScopedValueRollback>
 
 SearchWidget::SearchWidget(QWidget *parent)
-    : QWidget(parent), isHovered(false), isOnSearch(false), isSearchPrev(false), isSearchLatter(false)
+    : QWidget(parent)
 {
-    QScreen *screen = QGuiApplication::primaryScreen(); // Use QGuiApplication to get the primary screen
-    scalingFactor = screen->devicePixelRatio(); // Correctly call devicePixelRatio()
+    setStyleSheet(QStringLiteral("SearchWidget { background: transparent; border: none; }"));
 
     lineEdit = new QLineEdit(this);
     lineEdit->setMinimumWidth(128);
-    // lineEdit->setMaximumWidth(480); // maximum width
     lineEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    lineEdit->setStyleSheet(
-            "background-color: transparent; "
-            "border: none;"
-            "color: #FFFFFF;"
-    );
+    lineEdit->setAccessibleName(tr("Search"));
+    lineEdit->setStyleSheet(QStringLiteral("background: transparent; border: none; color: #FFFFFF;"));
     QPalette palette = lineEdit->palette();
     palette.setColor(QPalette::Highlight, QColor("#84e0a5"));
     palette.setColor(QPalette::HighlightedText, QColor("#2C2C2C"));
     lineEdit->setPalette(palette);
 
     searchButton = new QPushButton(this);
-    searchButton->setStyleSheet(
-            "QPushButton {"
-            "border: none;"
-            "border-image: url(:/icons/emptyicon.png) 0 0 0 0 stretch stretch;"
-            "}"
-    );
-
+    searchButton->setFixedSize(16, 16);
+    searchButton->setIconSize(searchButton->size());
+    QPixmap restingIcon(":/icons/search_silent.png");
+    {
+        QPainter painter(&restingIcon);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(restingIcon.rect(), QColor("#5A5A5A"));
+    }
+    restingSearchIcon = QIcon(restingIcon);
     bottomLine = new QWidget(this);
-    bottomLine->setStyleSheet("background-color: transparent;");
+    bottomLine->setObjectName(QStringLiteral("editorSearchFrame"));
 
-    connect(lineEdit, &QLineEdit::returnPressed, this, [this]() { handleSearch(lineEdit->text()); });
-    connect(searchButton, &QPushButton::clicked, this, [this]() { handleSearch(lineEdit->text()); });
+    auto *inputLayout = new QHBoxLayout(bottomLine);
+    inputLayout->setContentsMargins(4, 0, 4, 0);
+    inputLayout->setSpacing(0);
+    inputLayout->addWidget(lineEdit);
+    inputLayout->addWidget(searchButton);
 
-    hLayout = new QHBoxLayout;
-    hLayout->setContentsMargins(4, 0, 4, 0);
-    hLayout->setSpacing(0);
-    hLayout->addWidget(lineEdit);
-    hLayout->addWidget(searchButton);
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(bottomLine);
 
-    bottomLine->setLayout(hLayout);  // Set hLayout as bottomLine's layout
-
-    vLayout = new QVBoxLayout(this);
-    vLayout->setContentsMargins(0, 0, 0, 0);
-    vLayout->setSpacing(0);
-    vLayout->addWidget(bottomLine);  // Only add bottomLine to vLayout
-
-    setLayout(vLayout);
-
-    // Install event filter to detect hover events
-    installEventFilter(this);
-    // Install event filter to detect line edit changes
     lineEdit->installEventFilter(this);
-
-    connect(lineEdit, &QLineEdit::editingFinished, this, &SearchWidget::updateBottomLine);
-    connect(lineEdit, &QLineEdit::textChanged, this, &SearchWidget::updateBottomLine);
+    searchButton->installEventFilter(this);
+    connect(lineEdit, &QLineEdit::returnPressed, this, [this] { handleSearch(lineEdit->text()); });
+    connect(lineEdit, &QLineEdit::textChanged, this, [this] {
+        if (isOnSearch) {
+            isOnSearch = false;
+            emit onClear();
+        }
+        updateAppearance();
+    });
+    connect(searchButton, &QPushButton::clicked, this, [this] {
+        if (isOnSearch) {
+            handleClear();
+        } else {
+            handleSearch(lineEdit->text());
+        }
+    });
+    updateAppearance();
 }
 
 void SearchWidget::handleSearch(const QString &text)
 {
-    qDebug() << "handleSearch" << text;
+    lineEdit->setFocus();
     if (!text.isEmpty()) {
         emit onSearch(text);
-
-        // avoid handleReSearch method to be triggered when search for next match
-        QString prevSearchText = lineEdit->text();
-
-        if (prevSearchText != text) {
-            disconnect(lineEdit, &QLineEdit::textChanged, this, &SearchWidget::handleReSearch);
+        if (lineEdit->text() != text) {
+            const QScopedValueRollback<bool> guard(isOnSearch, false);
             lineEdit->setText(text);
         }
-
         lineEdit->selectAll();
-
-        searchButton->setStyleSheet(
-            "QPushButton {"
-            "border: none;"
-            "border-image: url(:/icons/tab_close.png) 0 0 0 0 stretch stretch;"
-            "}"
-            "QPushButton:hover {"
-            "border-image: url(:/icons/tab_hover.png) 0 0 0 0 stretch stretch;"
-            "}"
-            "QPushButton:pressed {"
-            "border-image: url(:/icons/tab_hover.png) 0 0 0 0 stretch stretch;"
-            "}"
-        );
-        searchButton->setFixedSize(16, 16);
-
-        disconnect(searchButton, &QPushButton::clicked, this, nullptr);
-        connect(searchButton, &QPushButton::clicked, this, &SearchWidget::handleClear);
-        connect(lineEdit, &QLineEdit::textChanged, this, &SearchWidget::handleReSearch); // previously not empty and text changed
-
         isOnSearch = true;
     }
-    // Focus to "search" lineEdit
-    lineEdit->setFocus();
-
-    updateBottomLine();
+    updateAppearance();
 }
 
 void SearchWidget::handleClear()
 {
+    isOnSearch = false;
     lineEdit->clear();
     lineEdit->clearFocus();
     emit onClear();
-    searchButton->setStyleSheet(
-            "QPushButton {"
-            "border: none;"
-            "border-image: url(:/icons/search_silent.png) 0 0 0 0 stretch stretch;"
-            "}"
-            "QPushButton:hover {"
-            "border-image: url(:/icons/search_hover.png) 0 0 0 0 stretch stretch;"
-            "}"
-            "QPushButton:pressed {"
-            "border-image: url(:/icons/search_clicked.png) 0 0 0 0 stretch stretch;"
-            "}"
-    );
-    searchButton->setFixedSize(16, 16);
-
-    disconnect(searchButton, &QPushButton::clicked, this, nullptr);
-    connect(searchButton, &QPushButton::clicked, this, [this]() { handleSearch(lineEdit->text()); });
-    disconnect(lineEdit, &QLineEdit::textChanged, this, nullptr);
-    isOnSearch = false;
-    updateBottomLine();
-}
-
-void SearchWidget::handleReSearch()
-{
-
-    searchButton->setStyleSheet(
-            "QPushButton {"
-            "border: none;"
-            "border-image: url(:/icons/search_silent.png) 0 0 0 0 stretch stretch;"
-            "}"
-            "QPushButton:hover {"
-            "border-image: url(:/icons/search_hover.png) 0 0 0 0 stretch stretch;"
-            "}"
-            "QPushButton:pressed {"
-            "border-image: url(:/icons/search_clicked.png) 0 0 0 0 stretch stretch;"
-            "}"
-    );
-    searchButton->setFixedSize(16, 16);
-
-    emit onClear();
-    disconnect(searchButton, &QPushButton::clicked, this, nullptr);
-    connect(searchButton, &QPushButton::clicked, this, [this]() { handleSearch(lineEdit->text()); });
-    disconnect(lineEdit, &QLineEdit::textChanged, this, nullptr);
-    isOnSearch = false;
-    updateBottomLine();
+    updateAppearance();
 }
 
 bool SearchWidget::eventFilter(QObject *obj, QEvent *event)
 {
+    if (obj == searchButton && (event->type() == QEvent::Enter || event->type() == QEvent::Leave)) {
+        isIconHovered = event->type() == QEvent::Enter;
+        updateAppearance();
+    }
     if (obj == lineEdit) {
         if (event->type() == QEvent::FocusOut) {
-            qDebug() << "focus out";
-            // Force the cursor to stop blinking by clearing focus and resetting text
-            lineEdit->clearFocus();
-            lineEdit->setText("");  // Clear text temporarily
-            lineEdit->setCursorPosition(0);  // Position cursor at end
-            updateBottomLine();
-            return false;  // Allow default focus handling to hide cursor
-        }
-
-        // Check if the event is a key event
-        if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
-            // Convert event to QKeyEvent safely
-            QKeyEvent *keyEvent = static_cast<QKeyEvent*>(event);
-            if (keyEvent) {
-                // Get search text
-                QString searchText = lineEdit->text();
-
-                if (keyEvent->key() == Qt::Key_Up && isOnSearch) {
-                    // Event filter is intalled to both `this` and `lineEdit`
-                    // To avoid triggering `onSearchPrev` signal twice
-                    isSearchPrev = not isSearchPrev;
-                    if (isSearchPrev) {
-                        emit onSearchPrev(searchText);
-                        qDebug() << "on search up";
-                    }
-                    return true;  // Event handled
-
-                } else if (keyEvent->key() == Qt::Key_Down && isOnSearch) {
-                    // same as above to prevent triggering `onSearch` signal twice
-                    isSearchLatter = not isSearchLatter;
-                    if (isSearchLatter) {
-                        emit onSearch(searchText);
-                        qDebug() << "on search down";
-                    }
-                    return true;  // Event handled
-                } 
-                // else {
-                //     // isSearchLatter = not isSearchLatter;
-                //     // if (isSearchLatter) {
-                //     //     emit onSearch(searchText);
-                //     //     qDebug() << "on search";
-                //     // }
-                // }
+            const auto reason = static_cast<QFocusEvent *>(event)->reason();
+            if (reason != Qt::PopupFocusReason && reason != Qt::ActiveWindowFocusReason &&
+                QApplication::focusWidget() != searchButton) {
+                lineEdit->clear();
+            }
+            updateAppearance();
+        } else if (event->type() == QEvent::FocusIn) {
+            updateAppearance();
+        } else if (isOnSearch && event->type() == QEvent::KeyPress) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Up) {
+                emit onSearchPrev(lineEdit->text());
+                return true;
+            }
+            if (key->key() == Qt::Key_Down) {
+                emit onSearch(lineEdit->text());
+                return true;
             }
         }
-    } else if (obj == this) {
-        if (event->type() == QEvent::Enter) {
-            isHovered = true;
-            updateBottomLine();
-            return true;  // Event handled
-        } else if (event->type() == QEvent::Leave) {
-            isHovered = false;
-            updateBottomLine();
-            return true;  // Event handled
-        }
     }
-
-    // Let the base class process the event if not handled
     return QWidget::eventFilter(obj, event);
 }
 
-void SearchWidget::updateBottomLine()
+void SearchWidget::enterEvent(QEnterEvent *event)
 {
-    if (isOnSearch) {
-        qDebug() << "is on search";
-        bottomLine->setStyleSheet("border: 1px solid #BDBDBD; border-radius: 4px;");
+    QWidget::enterEvent(event);
+    isHovered = true;
+    updateAppearance();
+}
 
-        searchButton->setStyleSheet(
-                "QPushButton {"
-                "border: none;"
-                "border-image: url(:/icons/tab_close.png) 0 0 0 0 stretch stretch;"
-                "}"
-                "QPushButton:hover {"
-                "border-image: url(:/icons/tab_hover.png) 0 0 0 0 stretch stretch;"
-                "}"
-                "QPushButton:pressed {"
-                "border-image: url(:/icons/tab_hover.png) 0 0 0 0 stretch stretch;"
-                "}"
-        );
-        searchButton->setFixedSize(16, 16);
+void SearchWidget::leaveEvent(QEvent *event)
+{
+    QWidget::leaveEvent(event);
+    isHovered = false;
+    updateAppearance();
+}
+
+void SearchWidget::updateAppearance()
+{
+    const bool highlighted = isOnSearch || isHovered || lineEdit->hasFocus();
+    const QString frameStyle = QStringLiteral(
+        "#editorSearchFrame { background: #262626; border: 1px solid %1; border-radius: 6px; }")
+        .arg(highlighted ? QStringLiteral("#BDBDBD") : QStringLiteral("#393B3B"));
+    if (bottomLine->styleSheet() != frameStyle) {
+        bottomLine->setStyleSheet(frameStyle);
     }
-    else if (isHovered || !lineEdit->text().isEmpty() || lineEdit->hasFocus()) {
-        qDebug() << lineEdit->text();
-        bottomLine->setStyleSheet("border: 1px solid #BDBDBD; border-radius: 4px;");
 
-        searchButton->setStyleSheet(
-                "QPushButton {"
-                "border: none;"
-                "border-image: url(:/icons/search_silent.png) 0 0 0 0 stretch stretch;"
-                "}"
-                "QPushButton:hover {"
-                "border-image: url(:/icons/search_hover.png) 0 0 0 0 stretch stretch;"
-                "}"
-                "QPushButton:pressed {"
-                "border-image: url(:/icons/search_hover.png) 0 0 0 0 stretch stretch;"
-                "}"
-        );
-        searchButton->setFixedSize(16, 16);
+    const QString iconStyle = isOnSearch
+        ? QStringLiteral(
+            "QPushButton { border: none; background: transparent; border-image: url(:/icons/tab_close.png); }"
+            "QPushButton:hover, QPushButton:focus, QPushButton:pressed { border-image: url(:/icons/tab_hover.png); }")
+        : QStringLiteral("QPushButton { border: none; background: transparent; }");
+    if (searchButton->styleSheet() != iconStyle) {
+        searchButton->setStyleSheet(iconStyle);
+        searchButton->setAccessibleName(isOnSearch ? tr("Clear search") : tr("Search"));
+    }
+
+    if (isOnSearch) {
+        searchButton->setIcon(QIcon());
+    } else if (isHovered && isIconHovered) {
+        searchButton->setIcon(QIcon(":/icons/search_hover.png"));
+    } else if (highlighted) {
+        searchButton->setIcon(QIcon(":/icons/search_silent.png"));
     } else {
-        qDebug() << "is not on search";
-        searchButton->setStyleSheet(
-            "QPushButton {"
-            "border: none;"
-            "border-image: url(:/icons/emptyicon.png) 0 0 0 0 stretch stretch;"
-            "}"
-        );
-        searchButton->setFixedSize(16, 16);
-        bottomLine->setStyleSheet("border: 1px solid transparent; border-radius: 4px;");
+        searchButton->setIcon(restingSearchIcon);
     }
 }
 
 void SearchWidget::loseAttention()
 {
-    if (isOnSearch) {
-        return;
+    if (!isOnSearch) {
+        lineEdit->clear();
+        lineEdit->clearFocus();
     }
-    lineEdit->setText("+");
-    lineEdit->clear();
-    this->updateBottomLine();
-    lineEdit->clearFocus();
 }

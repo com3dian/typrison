@@ -17,6 +17,7 @@ public:
     void setFilePath(const QString &path);
 
 protected:
+    static constexpr int defaultDocumentMargin = 16;
     QString currentFilePath;
     QString content;
     virtual QString getTextContent() const = 0;

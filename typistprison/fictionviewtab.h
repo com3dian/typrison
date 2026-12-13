@@ -26,9 +26,8 @@
 #include "popups/prisonerdialog.h"
 #include "popups/escapeprisonerdialog.h"
 #include "popups/failedprisonerdialog.h"
-#include "popups/instructionframe.h"
-#include "utils/fadeanimationutil.h"
 
+class EditorToolbar;
 
 class FictionViewTab : public BaseTextEditTab {
     Q_OBJECT
@@ -64,9 +63,9 @@ private:
     bool blockDeactivationEscape = false;
     QRegularExpression alphabeticRegex;
     QRegularExpression cjkRegex;
-    InstructionFrame *instructionFrame = nullptr;
+    EditorToolbar *toolbar;
 
-    void setupTextEdit(const QString &content, int topMargin);
+    void setupTextEdit(const QString &content);
     void setupScrollBar();
     void syncScrollBar();
     void activateSniperMode();
@@ -81,8 +80,6 @@ private:
     void escapePrisonerMode();
     void showWikiFunc(const QString &wikiContent, QPoint lastMousePos);
     void hideWikiFunc();
-    void showInstructionPopup(const QString &text, QWidget *button);
-    void hideInstructionPopup();
 
 signals:
     void showWikiAt(const QString &wikiContent, QPoint lastMousePos);
@@ -94,7 +91,6 @@ signals:
 // In the protected or public section of your class declaration:
 protected:
     void resizeEvent(QResizeEvent *event) override;
-    bool eventFilter(QObject *obj, QEvent *event) override;
 };
 
 #endif // FICTIONVIEWTAB_H

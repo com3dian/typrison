@@ -1,10 +1,7 @@
 #include "markdownviewtab.h"
 #include "editortoolbar.h"
 
-#include <QApplication>
-#include <QScopedValueRollback>
 #include <QTextBlock>
-#include <QWheelEvent>
 
 
 MarkdownViewTab::MarkdownViewTab(const QString &content, const QString &filePath, QWidget *parent)
@@ -21,7 +18,7 @@ MarkdownViewTab::MarkdownViewTab(const QString &content, const QString &filePath
     globalLayout->setSpacing(0);
     topLeftLayout->setContentsMargins(0, 0, 0, 0);
     topLeftLayout->setSpacing(16);
-    bottomLeftLayout->setContentsMargins(16, 0, 16, 16);
+    bottomLeftLayout->setContentsMargins(0, 0, 0, 0);
     bottomLeftLayout->setSpacing(0);
 
     QSpacerItem *topLeftSpacerLeft1 = new QSpacerItem(64, 20, QSizePolicy::Expanding, QSizePolicy::Maximum);
@@ -47,12 +44,9 @@ MarkdownViewTab::MarkdownViewTab(const QString &content, const QString &filePath
     editorArea->setLayout(bottomLeftLayout);
     globalLayout->addWidget(editorArea, 1);
     globalLayout->addWidget(vScrollBar);
-    auto *toolbar = new EditorToolbar(textEdit, vScrollBar, topLeftWidget, editorArea);
+    auto *toolbar = new EditorToolbar(textEdit, topLeftWidget, editorArea);
 
-    toolbarInset = toolbar->openingInset(16);
     setupTextEdit(content);
-    textEdit->setToolbarTopInset(toolbarInset);
-    textEdit->viewport()->installEventFilter(this);
     setupScrollBar();
     syncScrollBar();
 
@@ -84,13 +78,7 @@ void MarkdownViewTab::setupTextEdit(const QString &content) {
     textEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     QTextDocument *doc = textEdit->document();
-    QTextFrame *rootFrame = doc->rootFrame();
-    QTextFrameFormat format = rootFrame->frameFormat();
-    format.setTopMargin(16);
-    format.setBottomMargin(16);
-    format.setLeftMargin(16);
-    format.setRightMargin(16);
-    rootFrame->setFrameFormat(format);
+    doc->setDocumentMargin(defaultDocumentMargin);
     doc->clearUndoRedoStacks();
 }
 
@@ -123,95 +111,20 @@ void MarkdownViewTab::setupScrollBar() {
         "}"
         );
 
-    connect(vScrollBar, &QScrollBar::valueChanged, this, &MarkdownViewTab::setScrollPosition);
-    connect(textEdit->verticalScrollBar(), &QScrollBar::valueChanged, this, &MarkdownViewTab::syncScrollBar);
+    connect(vScrollBar, &QScrollBar::valueChanged, textEdit->verticalScrollBar(), &QScrollBar::setValue);
+    connect(textEdit->verticalScrollBar(), &QScrollBar::valueChanged, vScrollBar, &QScrollBar::setValue);
     // Let Qt settle the range and value after a viewport resize.
     connect(textEdit->verticalScrollBar(), &QScrollBar::rangeChanged,
             this, &MarkdownViewTab::syncScrollBar, Qt::QueuedConnection);
 }
 
-int MarkdownViewTab::lineScrollStep() const
-{
-    return qMax(1, textEdit->fontMetrics().lineSpacing());
-}
-
 void MarkdownViewTab::syncScrollBar()
 {
-    if (syncingScrollBar) {
-        return;
-    }
-    const QScopedValueRollback<bool> guard(syncingScrollBar, true);
     const QScrollBar *native = textEdit->verticalScrollBar();
-    const int nativeOffset = native->value() - native->minimum();
-    int position = vScrollBar->value();
-    const int step = lineScrollStep();
-    if (nativeOffset != qMax(0, position - toolbarInset) / step) {
-        position = toolbarInset + nativeOffset * step;
-    }
-    textEdit->setToolbarTopInset(qMax(0, toolbarInset - position));
-    updateScrollBar(position);
-}
-
-void MarkdownViewTab::setScrollPosition(int position)
-{
-    if (syncingScrollBar) {
-        return;
-    }
-    const QScopedValueRollback<bool> guard(syncingScrollBar, true);
-    QScrollBar *native = textEdit->verticalScrollBar();
-
-    // The leading region scrolls in pixels. Qt still owns the wrapped-line
-    // scroll positions once the inset is gone.
-    textEdit->setToolbarTopInset(qMax(0, toolbarInset - position));
-    native->setValue(native->minimum() + qMax(0, position - toolbarInset) / lineScrollStep());
-    updateScrollBar(position);
-}
-
-void MarkdownViewTab::updateScrollBar(int position)
-{
-    const QScrollBar *native = textEdit->verticalScrollBar();
-    const int step = lineScrollStep();
-    const int nativeRange = native->maximum() - native->minimum();
-    const int maximum = nativeRange > 0 || position > 0 ? toolbarInset + nativeRange * step : 0;
-    vScrollBar->setRange(0, maximum);
-    vScrollBar->setSingleStep(step);
-    vScrollBar->setPageStep(qMax(1, native->pageStep()) * step);
-    vScrollBar->setValue(position);
-    vScrollBar->setVisible(maximum > 0);
-}
-
-bool MarkdownViewTab::scrollWithWheel(QWheelEvent *event)
-{
-    const QPoint pixels = event->pixelDelta();
-    const QPoint angle = event->angleDelta();
-    const QPoint delta = pixels.isNull() ? angle : pixels;
-    if (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier) ||
-        qAbs(delta.x()) > qAbs(delta.y()) || !delta.y() || vScrollBar->maximum() == 0) {
-        return false;
-    }
-
-    const int amount = pixels.isNull()
-        ? qRound(angle.y() / 120.0 * QApplication::wheelScrollLines() * lineScrollStep())
-        : pixels.y();
-    vScrollBar->setValue(vScrollBar->value() - amount);
-    event->accept();
-    return true;
-}
-
-bool MarkdownViewTab::eventFilter(QObject *watched, QEvent *event)
-{
-    if (event->type() == QEvent::Wheel && watched == textEdit->viewport() &&
-        scrollWithWheel(static_cast<QWheelEvent *>(event))) {
-        return true;
-    }
-    return BaseTextEditTab::eventFilter(watched, event);
-}
-
-void MarkdownViewTab::wheelEvent(QWheelEvent *event)
-{
-    if (!scrollWithWheel(event)) {
-        BaseTextEditTab::wheelEvent(event);
-    }
+    vScrollBar->setRange(native->minimum(), native->maximum());
+    vScrollBar->setPageStep(native->pageStep());
+    vScrollBar->setValue(native->value());
+    vScrollBar->setVisible(native->minimum() != native->maximum());
 }
 
 void MarkdownViewTab::editContent() {

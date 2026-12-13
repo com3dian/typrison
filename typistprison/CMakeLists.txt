@@ -17,6 +17,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Fix for macOS - prevent linking obsolete AGL framework
 if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum OS X deployment version")
+    enable_language(OBJCXX)
     # Disable AGL framework lookup (it's obsolete and removed from modern macOS)
     set(WrapOpenGL_AGL "" CACHE FILEPATH "Disable AGL framework" FORCE)
 endif()
@@ -97,8 +98,6 @@ set(PROJECT_SOURCES
     popups/imageframe.h
     popups/wikiframe.h
     popups/wikiframe.cpp
-    popups/instructionframe.h
-    popups/instructionframe.cpp
     popups/savemessagebox.h
     popups/savemessagebox.cpp
     popups/prisonerdialog.h
@@ -151,6 +150,11 @@ target_link_libraries(typistprison PRIVATE
     Qt${QT_VERSION_MAJOR}::Concurrent
 )
 
+if(APPLE)
+    find_library(TYPRISON_APPKIT AppKit)
+    target_sources(typistprison PRIVATE editortoolbar_mac.mm)
+    target_link_libraries(typistprison PRIVATE ${TYPRISON_APPKIT})
+endif()
 
 # Set properties for the executable
 set_target_properties(typistprison PROPERTIES

@@ -26,6 +26,7 @@ public:
     explicit CustomTabBar(QWidget *parent = nullptr);
     ~CustomTabBar(); // Added destructor declaration
     bool isTabInsertionAnimating() const;
+    QRect activeTabFootprint() const { return tabFootprint; }
     bool shouldPaintRightCorner() const;
     QColor outerCornerColor(Qt::Edge edge) const;
 
@@ -56,6 +57,7 @@ private slots:
     void onAnimationFinished();
 
 signals:
+    void activeTabFootprintChanged();
     void lastTabFocus();
     void lastTabNoFocus();
     void firstTabFocus();
@@ -65,6 +67,7 @@ signals:
     void animateTabInsertionFinished();
 
 private:
+    QRect tabFootprint;
     // Getter for the insertAnimationProgress property
     qreal insertAnimationProgress() const;
 

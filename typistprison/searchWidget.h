@@ -20,27 +20,24 @@ signals:
 
 public slots:
     void handleSearch(const QString &text);
-    void handleClear();
-    void handleReSearch();
-    void updateBottomLine();
     void loseAttention();
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
 
 private:
+    void handleClear();
+    void updateAppearance();
+
     QLineEdit *lineEdit;
     QPushButton *searchButton;
     QWidget *bottomLine;
-    QHBoxLayout *hLayout;
-    QVBoxLayout *vLayout;
-
-    bool isHovered;
-    bool isOnSearch;
-    bool isSearchPrev;
-    bool isSearchLatter;
-
-    qreal scalingFactor;
+    QIcon restingSearchIcon;
+    bool isIconHovered = false;
+    bool isHovered = false;
+    bool isOnSearch = false;
 };
 
 #endif // SEARCHWIDGET_H

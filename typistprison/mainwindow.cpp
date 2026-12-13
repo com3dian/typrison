@@ -20,6 +20,7 @@ The main window widget holding everthing in the app.
 
 
 #include "mainwindow.h"
+#include "utils/colorpalette.h"
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -153,12 +154,15 @@ MainWindow::MainWindow(QWidget *parent)
     // Double holder for tab widget
     QWidget *customTabWidgetHolder = new QWidget(this);
     customTabWidgetHolder->setAttribute(Qt::WA_TranslucentBackground);
-    customTabWidgetHolder->setStyleSheet(
+    QPalette editorPalette = customTabWidgetHolder->palette();
+    editorPalette.setColor(QPalette::Window, ColorPalette::Background::darkGray());
+    customTabWidgetHolder->setPalette(editorPalette);
+    customTabWidgetHolder->setStyleSheet(QStringLiteral(
         "QWidget {"
-        "    background-color: #2c2c2c;"
+        "    background-color: %1;"
         "    border: none;"
         "    border-radius: 4px;"
-        "}"
+        "}").arg(ColorPalette::Background::DarkGray)
     );
     // Create layout for the holder
     QVBoxLayout *tabWidgetLayout = new QVBoxLayout(customTabWidgetHolder);

@@ -48,9 +48,9 @@ PlaintextViewTab::PlaintextViewTab(const QString &content, const QString &filePa
     editorArea->setLayout(bottomLeftLayout);
     globalLayout->addWidget(editorArea, 1);
     globalLayout->addWidget(vScrollBar);
-    auto *toolbar = new EditorToolbar(textEdit, vScrollBar, topLeftWidget, editorArea);
+    auto *toolbar = new EditorToolbar(textEdit, topLeftWidget, editorArea);
 
-    setupTextEdit(content, toolbar->openingInset(16));
+    setupTextEdit(content);
     setupScrollBar();
     syncScrollBar();
 
@@ -65,7 +65,7 @@ PlaintextViewTab::PlaintextViewTab(const QString &content, const QString &filePa
     connect(searchWidget, &SearchWidget::onSearchPrev, toolbar, &EditorToolbar::revealSearchResult);
 }
 
-void PlaintextViewTab::setupTextEdit(const QString &content, int topMargin) {
+void PlaintextViewTab::setupTextEdit(const QString &content) {
     textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     textEdit->load(content);
     textEdit->setStyleSheet(
@@ -79,13 +79,7 @@ void PlaintextViewTab::setupTextEdit(const QString &content, int topMargin) {
     textEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     QTextDocument *doc = textEdit->document();
-    QTextFrame *rootFrame = doc->rootFrame();
-    QTextFrameFormat format = rootFrame->frameFormat();
-    format.setTopMargin(topMargin);
-    format.setBottomMargin(16);
-    format.setLeftMargin(16);
-    format.setRightMargin(16);
-    rootFrame->setFrameFormat(format);
+    doc->setDocumentMargin(defaultDocumentMargin);
     doc->clearUndoRedoStacks();
 }
 
