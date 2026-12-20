@@ -20,9 +20,103 @@
 
 #if defined(Q_OS_MACOS)
 bool macPrefersReducedMotion();
+void macRestoreEditorPointer();
 #elif defined(Q_OS_WIN)
 #include <qt_windows.h>
 #endif
+
+static constexpr int fadeExtent = 32;
+
+class EditorToolbar::EditorEdgeFade final : public QGraphicsEffect {
+public:
+    explicit EditorEdgeFade(QAbstractScrollArea *area) : editor(area) {}
+
+    void setRegions(bool scrolled, const QRect &group, qreal progress)
+    {
+        if (top == scrolled && bounds == group && opacity == progress)
+            return;
+        top = scrolled;
+        bounds = group;
+        opacity = progress;
+        update();
+    }
+
+private:
+    QAbstractScrollArea *editor;
+    bool top = false;
+    QRectF bounds;
+    qreal opacity = 0;
+
+    static constexpr int plateau = 14;
+    static constexpr qreal maxFade = 0.8;
+    static constexpr QRgb background = 0xff2c2c2c;
+
+    static qreal falloff(qreal distance)
+    {
+        return maxFade * qBound(0., (fadeExtent - distance) / (fadeExtent - plateau), 1.);
+    }
+
+    void draw(QPainter *painter) override
+    {
+        // Qt draws the blinking caret by inverting the destination. A transparent
+        // sourcePixmap loses that contrast even below the faded strip.
+        drawSource(painter);
+        if (!top && opacity <= 0)
+            return;
+
+        // The optical margin may shift the viewport above the visible editor.
+        const int visibleTop = qMax(0, -editor->viewport()->y());
+        const QRect area = editor->viewport()->rect().intersected(
+            QRect(0, visibleTop, editor->viewport()->width(), qCeil(fadeExtent + bounds.bottom())));
+        if (area.isEmpty())
+            return;
+
+        // Apply one continuous fade across both text and the native caret.
+        painter->save();
+        painter->setClipRect(area, Qt::IntersectClip);
+        if (opacity <= 0) {
+            QLinearGradient fade(0, visibleTop + plateau, 0, visibleTop + fadeExtent);
+            QColor color(background);
+            color.setAlphaF(maxFade);
+            fade.setColorAt(0, color);
+            color.setAlpha(0);
+            fade.setColorAt(1, color);
+            painter->fillRect(area, fade);
+            painter->restore();
+            return;
+        }
+
+        const qreal scale = painter->device()->devicePixelRatioF();
+        QImage strip(qCeil(area.width() * scale), qCeil(area.height() * scale),
+                     QImage::Format_ARGB32_Premultiplied);
+        strip.setDevicePixelRatio(scale);
+        strip.fill(Qt::transparent);
+        const qreal radius = qMin(12., bounds.height() / 2);
+        const QPointF center = bounds.center() - area.topLeft();
+        for (int y = 0; y < strip.height(); ++y) {
+            const qreal py = (y + .5) / scale;
+            const qreal edge = top ? falloff(py) : 0;
+            const qreal dy = qMax(0., qAbs(py - center.y()) - bounds.height() / 2 + radius);
+            if (!edge && (!opacity || dy >= fadeExtent + radius))
+                break;
+            auto *out = reinterpret_cast<QRgb *>(strip.scanLine(y));
+            for (int x = 0; x < strip.width(); ++x) {
+                qreal strength = edge;
+                if (opacity > edge) {
+                    const qreal dx = qMax(0., qAbs((x + .5) / scale - center.x()) - bounds.width() / 2 + radius);
+                    const qreal distance = std::sqrt(dx * dx + dy * dy) - radius;
+                    strength = qMax(edge, opacity * falloff(distance));
+                }
+                if (!strength)
+                    continue;
+                out[x] = qPremultiply(qRgba(qRed(background), qGreen(background),
+                                             qBlue(background), qRound(strength * 255)));
+            }
+        }
+        painter->drawImage(area.topLeft(), strip);
+        painter->restore();
+    }
+};
 
 namespace {
 constexpr struct {
@@ -136,7 +230,6 @@ EditorToolbar::EditorToolbar(QAbstractScrollArea *editor, QWidget *controls, QWi
 {
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_NoSystemBackground);
-    controls->setParent(editorArea);
     controls->setObjectName(QStringLiteral("editorToolbarControls"));
     controls->setStyleSheet(QStringLiteral("#editorToolbarControls { background: transparent; border: none; }"));
     controls->ensurePolished();
@@ -150,6 +243,12 @@ EditorToolbar::EditorToolbar(QAbstractScrollArea *editor, QWidget *controls, QWi
             items.append(Control{widget, effect, {}});
         }
     }
+
+    edgeFade = new EditorEdgeFade(editor);
+    editor->viewport()->setGraphicsEffect(edgeFade);
+    connect(editor->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        updateFade();
+    });
 
     activationTimer.setSingleShot(true);
     activationTimer.setInterval(motion.activationDelay);
@@ -306,6 +405,7 @@ void EditorToolbar::presentControls()
             visibleControls += geometry.intersected(controls->rect());
         }
     }
+    updateFade();
     // A nonempty mask outside the widget clips everything while preserving tab focus.
     if (visibleControls.isEmpty()) {
         visibleControls = QRegion(-1, -1, 1, 1);
@@ -313,6 +413,29 @@ void EditorToolbar::presentControls()
     if (controls->mask() != visibleControls) {
         controls->setMask(visibleControls);
     }
+}
+
+void EditorToolbar::updateFade()
+{
+    // Keep a single footprint as the buttons drop in at staggered times.
+    QRect group;
+    qreal progress = 0;
+    int offset = 0;
+    for (const auto &item : items) {
+        if (item.restingGeometry.isEmpty())
+            continue;
+        group |= item.restingGeometry;
+        if (item.progress > progress) {
+            progress = item.progress;
+            offset = item.widget->y() - item.restingGeometry.y();
+        }
+    }
+    if (progress > 0)
+        group.translate(QPoint(0, offset) - editor->viewport()->mapTo(parentWidget(), QPoint()));
+    else
+        group = {};
+    const auto *bar = editor->verticalScrollBar();
+    edgeFade->setRegions(bar->value() > bar->minimum(), group, progress);
 }
 
 void EditorToolbar::animateControls(bool reveal)
@@ -458,6 +581,18 @@ void EditorToolbar::resetInteraction()
 bool EditorToolbar::eventFilter(QObject *watched, QEvent *event)
 {
     const auto type = event->type();
+#if defined(Q_OS_MACOS)
+    // Re-entering through the animated toolbar can leave the native cursor hidden.
+    if (type == QEvent::Enter && watched == editor->viewport() &&
+        !QApplication::overrideCursor() && !QApplication::mouseButtons()) {
+        auto *viewport = editor->viewport();
+        const auto shape = viewport->cursor().shape();
+        if (shape == Qt::IBeamCursor || shape == Qt::BlankCursor) {
+            macRestoreEditorPointer();
+            viewport->setCursor(Qt::IBeamCursor);
+        }
+    }
+#endif
     if ((watched == parentWidget() && type == QEvent::Resize) ||
         (watched == controls && type == QEvent::LayoutRequest)) {
         positionControls();
@@ -594,11 +729,11 @@ void EditorToolbar::revealSearchResult(const QString &query)
         const QRect result = (rich ? searchResultRect(rich) : searchResultRect(plain)).translated(origin);
         int overlap = 0;
         for (const auto &item : items) {
-            if (item.restingGeometry.intersects(result)) {
-                overlap = qMax(overlap, item.restingGeometry.bottom() + 4 - result.top());
+            if (item.restingGeometry.adjusted(0, 0, 0, fadeExtent).intersects(result)) {
+                overlap = qMax(overlap, item.restingGeometry.bottom() + 1 + fadeExtent - result.top());
             }
         }
-        if (overlap == 0 || result.height() + controls->height() >= editor->viewport()->height()) {
+        if (overlap == 0 || result.height() + controls->height() + fadeExtent >= editor->viewport()->height()) {
             return;
         }
         const int before = bar->value();

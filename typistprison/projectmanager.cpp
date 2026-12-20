@@ -16,8 +16,9 @@ and wiki folder or file is changed.
 // Constructor
 ProjectManager::ProjectManager(QObject* parent)
     : QObject(parent)
-    , isLoadedProject(false)
     , haveBannedWordsFile(false)
+    , haveWiki(false)
+    , isLoadedProject(false)
     , maxiumBannedWordLength(0)
     , bannedWordsTimer(new QTimer(this))
     , currentProjectRoot("")
@@ -41,6 +42,9 @@ void ProjectManager::open(const QString selectedProjectRoot) {
 
 void ProjectManager::readBannedWords(const QString selectedProjectRoot) {
     maxiumBannedWordLength = 0;
+    bannedWordsLines.clear();
+    bannedWordsTrie.clear();
+    haveBannedWordsFile = false;
 
     // Step 1: Locate all .txt files
     QDir directory(selectedProjectRoot);
@@ -99,16 +103,11 @@ void ProjectManager::readBannedWords(const QString selectedProjectRoot) {
             maxiumBannedWordLength = std::max(static_cast<int>(banneWordQSR.length()), maxiumBannedWordLength);
         }
 
-        AhoCorasick trie;
         for (size_t i = 0; i < lines.size(); ++i) {
-            trie.insert(lines[i], i);
+            bannedWordsTrie.insert(lines[i], i);
         }
-        trie.buildFailureLinks();
-
-        bannedWordsTrie = trie;
+        bannedWordsTrie.buildFailureLinks();
         haveBannedWordsFile = true;
-    } else {
-        haveBannedWordsFile = false;
     }
 }
 
@@ -176,9 +175,7 @@ void ProjectManager::checkBannedWordsChanges() {
             // We had a banned words file before, but now it's gone
             haveBannedWordsFile = false;
             bannedWordsLines.clear();
-            // Create a new empty trie
-            AhoCorasick trie;
-            bannedWordsTrie = trie;
+            bannedWordsTrie.clear();
             maxiumBannedWordLength = 0;
         }
         return;
@@ -258,9 +255,11 @@ void ProjectManager::readWikiFiles(const QString& selectedProjectRoot) {
     QDir wikiDir(projectDir.filePath("wiki"));
 
     QStringList mdFiles;
-    wikiContentMap.clear(); // Clear previous content
-    // wikiTrie.clear();
-
+    // Pattern IDs are local to one load, even when reopening the same folder.
+    wikiTrie.clear();
+    wikiKeys.clear();
+    wikiContentMap.clear();
+    haveWiki = false;
 
     // Check if the "wiki" directory exists
     if (wikiDir.exists()) {
@@ -298,12 +297,8 @@ void ProjectManager::readWikiFiles(const QString& selectedProjectRoot) {
     }
 
     // If still no .md files, do nothing
-    if (mdFiles.isEmpty()) {
-        haveWiki = false;
+    if (mdFiles.isEmpty())
         return;
-    }
-
-    haveWiki = true;
 
     // Process each markdown file
     for (const QString& mdFile : mdFiles) {
@@ -321,14 +316,11 @@ void ProjectManager::readWikiFiles(const QString& selectedProjectRoot) {
         }
     }
     
-    // **Loop over `wikiContentMap` and insert section names into the Trie**
-    int index = 0;
-    for (const auto &section : wikiContentMap.keys()) {
-        wikiTrie.insert(section.toStdString(), index);
-        ++index;
-    }
-
-    haveWiki = !wikiContentMap.isEmpty();
+    wikiKeys = wikiContentMap.keys();
+    for (int i = 0; i < wikiKeys.size(); ++i)
+        wikiTrie.insert(wikiKeys.at(i).toStdString(), i);
+    wikiTrie.buildFailureLinks();
+    haveWiki = !wikiKeys.isEmpty();
 }
 
 void ProjectManager::parseMarkdownContent(const QString& content, const QString& filePath) {
@@ -471,55 +463,20 @@ QMap<QString, QList<QPair<int, QString>>> ProjectManager::matchWikiContent(const
         return matches;
     }
 
-    // Create a mapping from UTF-8 positions to QString positions
-    QByteArray utf8Text = text.toUtf8();
-    QVector<int> positionMap;
-    positionMap.reserve(utf8Text.size() + 1);
-    
-    // Build the position mapping
-    int qstringPos = 0;
-    for (int i = 0; i < text.length(); ++i) {
-        QByteArray charUtf8 = text.mid(i, 1).toUtf8();
-        for (int j = 0; j < charUtf8.size(); ++j) {
-            positionMap.append(i);
+    const auto utf8 = text.toStdString();
+    // Matches arrive in byte-end order. Advance once through UTF-8, counting
+    // UTF-16 units for Qt (a four-byte character occupies a surrogate pair).
+    int byte = 0;
+    int end = 0;
+    for (const auto &[patternIndex, lastByte] : wikiTrie.search(utf8)) {
+        while (byte <= lastByte) {
+            const unsigned char c = utf8[byte++];
+            if ((c & 0xc0) != 0x80)
+                end += c >= 0xf0 ? 2 : 1;
         }
-        qstringPos++;
-    }
-    // Add one more for the end position
-    positionMap.append(text.length());
-    
-    // Convert QString to std::string for AhoCorasick
-    std::string stdStringText = text.toStdString();
-    
-    // Get matches from the trie
-    std::vector<std::pair<int, int>> trieMatches = wikiTrie.search(stdStringText);
-    
-    // Process matches
-    for (const auto& match : trieMatches) {
-        int patternIndex = match.first;  // Index of the matched pattern
-        int utf8Position = match.second;  // Position in the UTF-8 text where match ends
-        
-        // Map the UTF-8 position back to QString position
-        int qstringPosition = (utf8Position < positionMap.size()) ? positionMap[utf8Position] : text.length() - 1;
-        
-        // Get the wiki content key from the pattern index
-        QString wikiKey = wikiContentMap.keys()[patternIndex];
-        
-        // Get the matched text
-        QString matchedText = wikiContentMap.keys()[patternIndex];
-        int matchLength = matchedText.length();
-        int startPos = qstringPosition - matchLength + 1;
-        
-        // Ensure startPos is not negative
-        startPos = qMax(0, startPos);
-        
-        // If this section doesn't have a list yet, create one
-        if (!matches.contains(wikiKey)) {
-            matches[wikiKey] = QList<QPair<int, QString>>();
-        }
-        
-        // Add the match to the list
-        matches[wikiKey].append(qMakePair(startPos, matchedText));
+        const QString &wikiKey = wikiKeys.at(patternIndex);
+        const int start = end - wikiKey.size();
+        matches[wikiKey].append(qMakePair(start, wikiKey));
     }
 
     return matches;
@@ -534,7 +491,7 @@ QString ProjectManager::getContentByKeys(QList<QString> matchedWikiKeys) {
     }
     
     for (const auto& wikiKey : matchedWikiKeys) {
-        content += "--------------------------\n" + wikiContentMap[wikiKey];
+        content += "--------------------------\n" + wikiContentMap.value(wikiKey);
     }
     return content;
 }

@@ -1,6 +1,7 @@
 #ifndef AHOCORASICK_H
 #define AHOCORASICK_H
 
+#include <memory>
 #include <unordered_map>
 #include <vector>
 #include <queue>
@@ -8,17 +9,16 @@
 #include <QDebug>
 
 struct TrieNode {
-    std::unordered_map<char, TrieNode*> children;
+    std::unordered_map<char, std::unique_ptr<TrieNode>> children;
     TrieNode* failLink = nullptr;
     std::vector<int> output; // Store indexes of strings ending here
 };
 
 class AhoCorasick {
-    TrieNode* root;
+    std::unique_ptr<TrieNode> root = std::make_unique<TrieNode>();
 
 public:
-    AhoCorasick();
-    // ~AhoCorasick();
+    void clear();
 
     // Insert a string into the Trie
     void insert(const std::string& word, int index);
@@ -33,8 +33,6 @@ public:
     // Search the text for patterns
     std::vector<std::pair<int, int>> search(const std::string& text);
 
-private:
-    void deleteTrie(TrieNode* node); // Helper to clean up memory
 };
 
 #endif // AHOCORASICK_H

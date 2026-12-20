@@ -41,6 +41,7 @@ private:
 
     void positionControls();
     void presentControls();
+    void updateFade();
     void updateInteraction();
     void resetInteraction();
     void animateControls(bool reveal);
@@ -50,6 +51,8 @@ private:
 
     QAbstractScrollArea *editor;
     QWidget *controls;
+    class EditorEdgeFade;
+    EditorEdgeFade *edgeFade;
     QPointer<CustomTabBar> tabBar;
     QList<Control> items;
     QList<QPointer<QWidget>> popups;

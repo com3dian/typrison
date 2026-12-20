@@ -11,7 +11,6 @@
 #include <QPixmap>
 #include <QFile>
 #include <QFileDialog>
-#include <QMessageBox>
 #include <QLabel>
 #include <QDebug>
 

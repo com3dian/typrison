@@ -16,6 +16,7 @@ class FolderTreeViewWidget : public QWidget {
 public:
     explicit FolderTreeViewWidget(QWidget *parent = nullptr, const QString folderRoot = "", ProjectManager *projectManager = nullptr);  // Constructor
     void toggleFileTreeView();
+    void setPanelHovered(bool hovered);
     void refresh(const QString &newFolderRoot);
     void handleContextMenuAction(const QString &action, const QModelIndex &index, bool isDir);
 
@@ -41,11 +42,10 @@ private:
     qreal scalingFactor;            // Correctly call devicePixelRatio()
     QString folderRoot;       // project root
     QWidget* overlayWidget;
+    bool panelHovered = false;
     ProjectManager *projectManager; // Pointer to the project manager
     
 protected:
-    void enterEvent(QEnterEvent* event) override;
-    void leaveEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 };
 

@@ -1,16 +1,16 @@
 #include "ahocorasick.h"
 
-AhoCorasick::AhoCorasick() {
-    root = new TrieNode();
+void AhoCorasick::clear() {
+    root = std::make_unique<TrieNode>();
 }
 
 void AhoCorasick::insert(const std::string& word, int index) {
-    TrieNode* curr = root;
+    TrieNode* curr = root.get();
     for (char c : word) {
-        if (!curr->children.count(c)) {
-            curr->children[c] = new TrieNode();
-        }
-        curr = curr->children[c];
+        auto &child = curr->children[c];
+        if (!child)
+            child = std::make_unique<TrieNode>();
+        curr = child.get();
     }
     curr->output.push_back(index);
 }
@@ -18,8 +18,8 @@ void AhoCorasick::insert(const std::string& word, int index) {
 void AhoCorasick::buildFailureLinks() {
     std::queue<TrieNode*> q;
     for (auto& [c, child] : root->children) {
-        child->failLink = root;
-        q.push(child);
+        child->failLink = root.get();
+        q.push(child.get());
     }
     while (!q.empty()) {
         TrieNode* curr = q.front();
@@ -30,24 +30,24 @@ void AhoCorasick::buildFailureLinks() {
             while (fail && !fail->children.count(c)) {
                 fail = fail->failLink;
             }
-            child->failLink = fail ? fail->children[c] : root;
+            child->failLink = fail ? fail->children[c].get() : root.get();
             child->output.insert(child->output.end(),
                                  child->failLink->output.begin(),
                                  child->failLink->output.end());
-            q.push(child);
+            q.push(child.get());
         }
     }
 }
 
 std::vector<std::pair<int, int>> AhoCorasick::search(const std::string& text) {
-    TrieNode* curr = root;
+    TrieNode* curr = root.get();
     std::vector<std::pair<int, int>> result;
     for (int i = 0; i < text.size(); i++) {
         char c = text[i];
         while (curr && !curr->children.count(c)) {
             curr = curr->failLink;
         }
-        curr = curr ? curr->children[c] : root;
+        curr = curr ? curr->children[c].get() : root.get();
         for (int index : curr->output) {
             result.push_back(std::make_pair(index, i));
         }
@@ -62,7 +62,7 @@ void AhoCorasick::remove(const std::string& word) {
 }
 
 void AhoCorasick::removeWithoutRebuild(const std::string& word) {
-    TrieNode* curr = root;
+    TrieNode* curr = root.get();
     std::vector<std::pair<TrieNode*, char>> path;
     
     // Traverse to the end of the word
@@ -71,7 +71,7 @@ void AhoCorasick::removeWithoutRebuild(const std::string& word) {
             return; // Word not found
         }
         path.push_back({curr, c});
-        curr = curr->children[c];
+        curr = curr->children[c].get();
     }
     
     // Clear all indices from output
@@ -82,9 +82,6 @@ void AhoCorasick::removeWithoutRebuild(const std::string& word) {
         for (int i = path.size() - 1; i >= 0; i--) {
             TrieNode* parent = path[i].first;
             char c = path[i].second;
-            TrieNode* child = parent->children[c];
-            
-            delete child;
             parent->children.erase(c);
             
             // Stop if parent has other children or is an output node

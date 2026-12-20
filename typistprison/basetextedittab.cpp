@@ -1,3 +1,4 @@
+#include "popups/messagedialog.h"
 #include "basetextedittab.h"
 
 BaseTextEditTab::BaseTextEditTab(const QString &content, const QString &filePath, QWidget *parent)
@@ -35,7 +36,7 @@ bool BaseTextEditTab::saveContent()
 
     QFile file(currentFilePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "Save Error", "Unable to open file for writing.");
+        MessageDialog::alert(this, "Save Error", "Unable to open file for writing.");
         return false;
     }
 

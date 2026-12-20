@@ -15,6 +15,8 @@
 #include <QSpacerItem>
 #include <QScrollBar>
 #include <QRegularExpression>
+#include <QPointer>
+#include <QSignalBlocker>
 
 
 CustomTabWidget::CustomTabWidget(QWidget *parent, ProjectManager *projectManager, PrisonerManager *prisonerManager)
@@ -328,50 +330,39 @@ void CustomTabWidget::updateFileType(const QString &newFileName) {
 }
 
 void CustomTabWidget::onTabCloseRequested(int index, bool needAsking) {
-    QString currentTitle = this->tabText(index);
-    if (currentTitle.endsWith("*") & needAsking) {
-        
-        // QRect tabBarRect = this->customTabBar->geometry();
+    QPointer<BaseTextEditTab> page = qobject_cast<BaseTextEditTab *>(widget(index));
+    if (!page)
+        return;
 
+    if (needAsking && tabText(index).endsWith('*')) {
         SaveMessageBox msgBox(this);
-        int ret = msgBox.exec();
+        if (msgBox.exec() != QDialog::Accepted || !page || indexOf(page) < 0)
+            return;
 
-        QWidget *newTab = nullptr;
-        QString title;
-        QRegularExpression regex("untitled-\\d+\\*");
-        bool isSuccessful;
-
-        if (ret == QDialog::Accepted) {
-            SaveMessageBox::ButtonResult result = msgBox.getResult();
-            switch (result) {
-                case SaveMessageBox::Save:
-                    // Save the document
-                    newTab = this->widget(index);
-                    title = this->tabText(index);
-
-                    isSuccessful = static_cast<BaseTextEditTab*>(newTab)->saveContent();
-                    if (isSuccessful) {
-                        removeTab(index);
-                        emit tabClosedFromSyncedTabWidgetSignal(index);
-                    }
-                    break;
-                case SaveMessageBox::Discard:
-                    // Discard changes and close the tab
-                    removeTab(index);
-                    emit tabClosedFromSyncedTabWidgetSignal(index);
-                    break;
-                case SaveMessageBox::Cancel:
-                    // Cancel the close operation
-                    // Do nothing to cancel the close operation
-                    break;
-            }
-        } else {
-            // Dialog was rejected (should be treated as cancel)
+        switch (msgBox.getResult()) {
+        case SaveMessageBox::Save: {
+            // Saving an untitled page normally reopens it with the new file type.
+            // During close, keep the original page until the save succeeds.
+            const QSignalBlocker blocker(page.data());
+            if (!page->saveContent())
+                return;
+            break;
         }
-    } else {
-        removeTab(index);
-        emit tabClosedFromSyncedTabWidgetSignal(index);
+        case SaveMessageBox::Discard:
+            break;
+        case SaveMessageBox::Cancel:
+            return;
+        }
     }
+
+    // Modal dialogs can change the tab order. Only remove the requested page.
+    index = indexOf(page);
+    if (index < 0)
+        return;
+
+    removeTab(index);
+    page->deleteLater();
+    emit tabClosedFromSyncedTabWidgetSignal(index);
 }
 
 int CustomTabWidget::checkIdenticalOpenedFile(const QString &givenFilePath)
@@ -399,8 +390,7 @@ void CustomTabWidget::handleFileDeleted(const QString &deletedFilePath)
     int tabIndex = checkIdenticalOpenedFile(deletedFilePath);
 
     if (tabIndex != -1) {
-        removeTab(tabIndex);
-        emit tabClosedFromSyncedTabWidgetSignal(tabIndex);
+        onTabCloseRequested(tabIndex, false);
     }
 }
 
@@ -409,8 +399,7 @@ void CustomTabWidget::handleFileRenamed(const QString &originalFilePath, const Q
     int tabIndex = checkIdenticalOpenedFile(originalFilePath);
     if (tabIndex != -1) {
 
-        removeTab(tabIndex);
-        emit tabClosedFromSyncedTabWidgetSignal(tabIndex);
+        onTabCloseRequested(tabIndex, false);
 
         createNewTab(newFilePath, false, tabIndex);
     }

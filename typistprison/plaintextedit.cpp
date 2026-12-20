@@ -31,8 +31,6 @@ PlaintextEdit::PlaintextEdit(QWidget *parent)
 
 void PlaintextEdit::load(const QString &text)
 {
-    // Clear existing content
-    clear();
     QFont font  = this->font();
     font.setPointSize(globalFontSize);
     this->setFont(font);
@@ -103,25 +101,19 @@ void PlaintextEdit::insertFromMimeData(const QMimeData *source) {
 // }
 
 void PlaintextEdit::changeFontSize(int delta) {
-    QScrollBar *vScrollBar = this->verticalScrollBar();
-    int scrollBarPosition = vScrollBar->value();
-    float positionRatio = static_cast<float>(scrollBarPosition) / static_cast<float>(vScrollBar->maximum());
+    const int size = qMax(1, globalFontSize + delta);
+    if (size == globalFontSize)
+        return;
 
-    globalFontSize += delta;
-    if (globalFontSize < 1) {
-        globalFontSize = 1; // Prevent font size from becoming too small
-    }
+    auto *bar = verticalScrollBar();
+    const qreal ratio = bar->maximum() > 0 ? qreal(bar->value()) / bar->maximum() : 0;
+    globalFontSize = size;
 
-    QTextCursor cursor(this->document());
-    cursor.select(QTextCursor::Document);
-
-    QTextCharFormat format;
-    format.setFontPointSize(globalFontSize);
-
-    cursor.mergeCharFormat(format);
-
-    int updatedPosition = static_cast<int>(positionRatio * static_cast<float>(vScrollBar->maximum()));
-    vScrollBar->setValue(updatedPosition);
+    // Zoom the view without rewriting text formats or modifying the undo stack.
+    QFont editorFont = font();
+    editorFont.setPointSize(size);
+    setFont(editorFont);
+    bar->setValue(qRound(ratio * bar->maximum()));
 }
 
 void PlaintextEdit::focusInEvent(QFocusEvent *e) {

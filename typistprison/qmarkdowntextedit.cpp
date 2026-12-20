@@ -39,6 +39,7 @@
 #include <QRegularExpressionMatchIterator>
 #include <QScrollBar>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QTextBlock>
 #include <QTimer>
 #include <QWheelEvent>
@@ -1777,8 +1778,6 @@ QMargins QMarkdownTextEdit::viewportMargins() {
 void QMarkdownTextEdit::load(const QString &text)
 {
     qDebug() << __func__;
-    // Clear existing content
-    clear();
 
     // Load plain text & render into markdown
     // qmarkdowntextedit will handle this: qmarkdowntextedit {line 1442}
@@ -1786,31 +1785,24 @@ void QMarkdownTextEdit::load(const QString &text)
 }
 
 void QMarkdownTextEdit::changeFontSize(int delta) {
-    qDebug() << __func__;
-    QScrollBar *vScrollBar = this->verticalScrollBar();
-    int scrollBarPosition = vScrollBar->value();
-    float positionRatio = static_cast<float>(scrollBarPosition) / static_cast<float>(vScrollBar->maximum());
+    const int size = qMax(1, globalFontSize + delta);
+    if (size == globalFontSize)
+        return;
 
-    globalFontSize += delta;
-    if (globalFontSize < 1) {
-        globalFontSize = 1; // Prevent font size from becoming too small
+    auto *bar = verticalScrollBar();
+    const qreal ratio = bar->maximum() > 0 ? qreal(bar->value()) / bar->maximum() : 0;
+    if (_highlighter) {
+        // Rehighlighting emits textChanged even though zoom leaves the text intact.
+        const QSignalBlocker blocker(this);
+        _highlighter->changeFontSize(size - globalFontSize);
     }
-    _highlighter->changeFontSize(delta);
+    globalFontSize = size;
 
-    QTextCursor cursor(this->document());
-    cursor.select(QTextCursor::Document);
-
-    QTextCharFormat format;
-    format.setFontPointSize(globalFontSize);
-
-    cursor.mergeCharFormat(format);
-
-    int updatedPosition = static_cast<int>(positionRatio * static_cast<float>(vScrollBar->maximum()));
-    vScrollBar->setValue(updatedPosition);
-
-    QFont textEditFont = this->font();
-    textEditFont.setPointSize(globalFontSize);
-    this->setFont(textEditFont);
+    // Zoom the view without rewriting text formats or modifying the undo stack.
+    QFont editorFont = font();
+    editorFont.setPointSize(size);
+    setFont(editorFont);
+    bar->setValue(qRound(ratio * bar->maximum()));
 }
 
 void QMarkdownTextEdit::search(const QString &searchString) {

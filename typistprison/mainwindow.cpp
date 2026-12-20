@@ -1,3 +1,4 @@
+#include "popups/messagedialog.h"
 /*
 The main window widget holding everthing in the app.
 
@@ -91,7 +92,7 @@ MainWindow::MainWindow(QWidget *parent)
     this->setWindowFlags(Qt::FramelessWindowHint);
     this->setAttribute(Qt::WA_TranslucentBackground);
     
-    projectManager = new ProjectManager();
+    projectManager = new ProjectManager(this);
     ui->setupUi(this);
     
     this->addAction(ui->actionOpen_File);   // add action for open file
@@ -201,6 +202,7 @@ MainWindow::MainWindow(QWidget *parent)
     
     // ---- Create the Floating Side Panel Button ----
     sidePanelButton = new QPushButton(this);
+    sidePanelButton->setFocusPolicy(Qt::TabFocus);
     sidePanelButton->setStyleSheet(
         "QPushButton {"
         "border: none;"
@@ -355,11 +357,8 @@ void MainWindow::createAndOpenProject()
     
     if (!dirPath.isEmpty()) {
         // Prompt for folder name and create directory
-        bool ok;
-        QString folderName = QInputDialog::getText(this, tr("Create Project"), 
-            tr("Enter project folder name:"), QLineEdit::Normal, "", &ok);
-        
-        if (ok && !folderName.isEmpty()) {
+        const QString folderName = MessageDialog::projectName(this);
+        if (!folderName.isEmpty()) {
             QDir dir(dirPath);
             dir.mkdir(folderName);
             QString projectPath = dirPath + '/' + folderName;
@@ -513,14 +512,11 @@ void MainWindow::openProject(const QString &path)
     }
 
     if (selectedProjectRoot.isEmpty()) {
-        QMessageBox::warning(this, tr("No Folder Selected"), tr("No project folder was selected."));
+        MessageDialog::alert(this, tr("No Folder Selected"), tr("No project folder was selected."));
         return;
     }
     
-    // project manager load
-    projectManager->open(selectedProjectRoot);
-    
-    // Re-initialize folderTreeView
+    // The tree refresh also loads the project indexes.
     folderTreeView->refresh(selectedProjectRoot);
 
     // Enable splitter handle dragging
@@ -551,6 +547,11 @@ void MainWindow::toggleFileTreeView() {
     setFileTreeOpen(!fileTreeIsOpen());
 }
 
+void MainWindow::updateFileTreeHover() {
+    folderTreeView->setPanelHovered(fileTreeIsOpen() &&
+        (folderTreeView->underMouse() || sidePanelButton->underMouse()));
+}
+
 bool MainWindow::fileTreeIsOpen() const {
     if (sidebarAnimation->state() == QAbstractAnimation::Running) {
         return sidebarAnimation->endValue().toInt() > 0;
@@ -569,6 +570,7 @@ void MainWindow::finishFileTreeAnimation(int width) {
     // Apply zero again with the normal minimum so QSplitter records a collapse.
     setFileTreeWidth(width);
     sidePanelButton->setEnabled(true);
+    updateFileTreeHover();
 }
 
 void MainWindow::setFileTreeOpen(bool open) {
@@ -661,6 +663,12 @@ void MainWindow::closeWindow() {
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
+    if ((obj == folderTreeView || obj == sidePanelButton) &&
+        (event->type() == QEvent::Enter || event->type() == QEvent::Leave)) {
+        // Wait for both halves of a move between the tree and its floating button.
+        QTimer::singleShot(0, this, &MainWindow::updateFileTreeHover);
+    }
+
 #ifdef Q_OS_LINUX
     if (event->type() == QEvent::MouseMove) {
         auto *mouseEvent = static_cast<QMouseEvent *>(event);
@@ -1388,6 +1396,8 @@ void MainWindow::closeFileTreeView() {
 
 void MainWindow::activatePrisonerModeFunc(int timeLimit, int wordGoal) {
     qDebug() << "MainWindow::activatePrisonerModeFunc";
+    prePrisonerGeometry = geometry();
+    prePrisonerState = windowState();
     // Store the parameters for when countdown finishes
     int countdownTimeLimit = -1;
 
@@ -1412,8 +1422,8 @@ void MainWindow::activatePrisonerModeFunc(int timeLimit, int wordGoal) {
     sidePanelButton->setVisible(false);
     splitterTopWidget->setVisible(true);
 
-    // make the window maximum
-    this->showFullScreen();
+    if (!isFullScreen())
+        showFullScreen();
     splitterContainer->setFullScreen(true);
     
     // Set progress border widget to prisoner mode for visual progress bar
@@ -1429,6 +1439,10 @@ void MainWindow::activatePrisonerModeFunc(int timeLimit, int wordGoal) {
 
 void MainWindow::deactivatePrisonerModeFunc() {
     qDebug() << "MainWindow::deactivatePrisonerModeFunc";
+    if (!prePrisonerGeometry.isValid())
+        return;
+    const QRect previousGeometry = prePrisonerGeometry;
+    prePrisonerGeometry = {};
     // Show customtabbar
     functionBar->setVisible(true);
 
@@ -1436,9 +1450,7 @@ void MainWindow::deactivatePrisonerModeFunc() {
     countdownTimerWidget->stopCountdown();
     countdownTimerWidget->hideWidget();
 
-    // then ensure window is not maximized
-    this->showNormal();
-    splitterContainer->setFullScreen(false);
+    splitterContainer->setFullScreen(prePrisonerState.testFlag(Qt::WindowFullScreen));
     splitterContainer->setPrisonerModeForProgress(false);
     splitterContainer->deactivatePrisonerMode();
     prisonerManager->clear();  
@@ -1452,6 +1464,24 @@ void MainWindow::deactivatePrisonerModeFunc() {
     // Make handler draggable again
     centralSplitter->handle(1)->setEnabled(true);
     splitterTopWidget->setVisible(false);
+
+    if (prePrisonerState.testFlag(Qt::WindowFullScreen))
+        return;
+
+    if (prePrisonerState.testFlag(Qt::WindowMaximized)) {
+        showMaximized();
+    } else {
+        // The full-screen editor's proportional minimum can exceed the old window width.
+        if (minimumWidth() > previousGeometry.width()) {
+            if (auto *tab = qobject_cast<FictionViewTab *>(customTabWidget->currentWidget()))
+                tab->prepareForWindowRestore();
+        }
+        showNormal();
+        QTimer::singleShot(0, this, [this, previousGeometry] {
+            if (!isFullScreen() && !isMaximized() && geometry() != previousGeometry)
+                setGeometry(previousGeometry);
+        });
+    }
 }
 
 /*

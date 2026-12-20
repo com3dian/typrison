@@ -15,10 +15,8 @@
 #include <QHeaderView>
 #include <QScreen>
 #include <QPoint>
-#include <QMessageBox>
 #include <QStackedWidget>
 #include <QGraphicsDropShadowEffect>
-#include <QInputDialog>
 #include <QTimer>
 #include <QNetworkAccessManager>
 
@@ -120,12 +118,15 @@ private:
     // Member variables to store prisoner mode parameters for countdown
     int pendingTimeLimit;
     int pendingWordGoal;
+    QRect prePrisonerGeometry;
+    Qt::WindowStates prePrisonerState;
     
     void setupUntitledTab(TabType tabType = FICTION_TAB);
     void setupMenuButtons(FunctionBar *tabBarWidget);
     void createNewTab(const QString &tabName);
     void onLastTabClosed();
     void toggleFileTreeView();
+    void updateFileTreeHover();
     bool fileTreeIsOpen() const;
     void setFileTreeOpen(bool open);
     void setFileTreeWidth(int width);

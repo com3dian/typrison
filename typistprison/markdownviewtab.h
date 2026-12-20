@@ -12,7 +12,6 @@
 #include <QLabel>
 #include <QDebug>
 #include <QFileDialog>
-#include <QMessageBox>
 #include <QFile>
 
 #include "qmarkdowntextedit.h"

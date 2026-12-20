@@ -20,10 +20,6 @@ FictionTextEdit::FictionTextEdit(QWidget *parent,
     palette.setColor(QPalette::HighlightedText, QColor("#2C2C2C"));
     this->setPalette(palette);
 
-    setUndoRedoEnabled(false); // forbid undo
-                               // do our settings
-    setTopMargin(256);         // set top margin as 256
-
     isSniperMode = false;      // default not sniperMode
 
     // set `Noto Sans Regular` as default font for fictiontextedit 
@@ -42,8 +38,6 @@ FictionTextEdit::FictionTextEdit(QWidget *parent,
     // connect(cursorTimer, &QTimer::timeout, this, &FictionTextEdit::toggleCursorVisibility);
     // cursorTimer->setInterval(750); // Blink every 750 milliseconds
     // cursorTimer->start();
-    
-    setUndoRedoEnabled(true); // allow undo
 
     highlighter = new FictionHighlighter(this->document());
 

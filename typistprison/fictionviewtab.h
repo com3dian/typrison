@@ -14,7 +14,6 @@
 #include <QLabel>
 #include <QDebug>
 #include <QFileDialog>
-#include <QMessageBox>
 #include <QRegularExpression>
 
 #include "fictiontextedit.h"
@@ -42,6 +41,7 @@ public:
     QString getTextContent() const override;
     HoverButton *prisonerButton;
     bool isInPrisonerMode() const;
+    void prepareForWindowRestore();
     bool isDeactivationEscapeBlocked() const;
 
 private:

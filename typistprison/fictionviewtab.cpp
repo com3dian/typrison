@@ -1,3 +1,4 @@
+#include "popups/messagedialog.h"
 /*
 FictionViewTab
 
@@ -6,10 +7,13 @@ mot
 
 #include "fictionviewtab.h"
 #include "editortoolbar.h"
+#include <QCoreApplication>
 #include <QPainter>
 #include <QTabWidget>
 
 namespace {
+constexpr int minimumEditorWidth = 360;
+
 void styleToolbarButton(HoverButton *button, const QString &iconPath)
 {
     QPixmap glyph(iconPath);
@@ -46,27 +50,26 @@ FictionViewTab::FictionViewTab(const QString &content,
       prisonerManager(prisonerManager),
       prisonerInitialContent("")
 {
-    // Remove currentFilePath initialization as it's handled by BaseTextEditTab
+    auto *editorArea = new QWidget(this);
+    textEdit = new FictionTextEdit(editorArea, projectManager, prisonerManager);
+    auto *topLeftWidget = new QWidget(editorArea);
     globalLayout = new QHBoxLayout(this);
-    topLeftLayout = new QHBoxLayout();
-    bottomLeftLayout = new QHBoxLayout();
+    topLeftLayout = new QHBoxLayout(topLeftWidget);
+    bottomLeftLayout = new QHBoxLayout(editorArea);
 
     alphabeticRegex = QRegularExpression("\\b\\w+\\b");
     cjkRegex = QRegularExpression("[\\p{Han}\\p{Hiragana}\\p{Katakana}]");
 
+    auto *spaceAndCounterWidget = new QWidget(editorArea);
+    auto *wordCountHolder = new QWidget(spaceAndCounterWidget);
+
     // Add wordcount label
-    wordCountLabel = new QLabel(this);
+    wordCountLabel = new QLabel(wordCountHolder);
     wordCountLabel->setAlignment(Qt::AlignRight | Qt::AlignBottom);
     wordCountLabel->setStyleSheet("QLabel { color: #BDBDBD; background-color: #1F2020; border-radius: 4px; }");
-    QFont font = wordCountLabel->font();  // Get the current font of the QLabel
-    // font.setBold(true);                   // Set the font to bold
-    // Apply the font to the QLabel
-    wordCountLabel->setFont(font);
     wordCountLabel->setContentsMargins(8, 5, 8, 8);
     wordCountLabel->setVisible(false);  // Hide the label by default
     
-    // Create a holder widget for the word count label
-    QWidget *wordCountHolder = new QWidget(this);
     QHBoxLayout *wordCountLayout = new QHBoxLayout(wordCountHolder);
     wordCountLayout->setContentsMargins(0, 0, 0, 8);
     wordCountLayout->setSpacing(0);
@@ -76,8 +79,7 @@ FictionViewTab::FictionViewTab(const QString &content,
     wordCountLayout->addItem(wordCountSpacerLeft);
     wordCountLayout->addWidget(wordCountLabel);
     
-    // Replace spacer item with widget
-    wordCountSpacerRight = new QWidget(this);
+    wordCountSpacerRight = new QWidget(wordCountHolder);
     wordCountSpacerRight->setFixedWidth(8);
     wordCountSpacerRight->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Minimum);
     wordCountSpacerRight->setStyleSheet("background: transparent; background-color: transparent");
@@ -97,21 +99,18 @@ FictionViewTab::FictionViewTab(const QString &content,
     QSpacerItem *topLeftSpacerLeft2 = new QSpacerItem(0, 20, QSizePolicy::Expanding, QSizePolicy::Minimum);
     QSpacerItem *topLeftSpacerRight = new QSpacerItem(20, 20, QSizePolicy::Fixed, QSizePolicy::Minimum);
 
-    SearchWidget *searchWidget = new SearchWidget();
+    auto *searchWidget = new SearchWidget(topLeftWidget);
 
     // add prisoner button
-    prisonerButton = new HoverButton("Prisoner", this);
+    prisonerButton = new HoverButton("Prisoner", topLeftWidget);
     styleToolbarButton(prisonerButton, QStringLiteral(":/icons/prisoner.png"));
     prisonerButton->setLayoutDirection(Qt::RightToLeft);
 
     // sniper button
-    sniperButton = new HoverButton("Sniper", this);
+    sniperButton = new HoverButton("Sniper", topLeftWidget);
     styleToolbarButton(sniperButton, QStringLiteral(":/icons/sniper.png"));
     sniperButton->setLayoutDirection(Qt::RightToLeft);
-    
-    textEdit = new FictionTextEdit(this, projectManager, prisonerManager);
-    sniperButton->setVisible(true);
-    
+
     topLeftLayout->addItem(topLeftSpacerLeft1);
     topLeftLayout->addItem(topLeftSpacerLeft2);
     topLeftLayout->addWidget(prisonerButton);
@@ -119,21 +118,14 @@ FictionViewTab::FictionViewTab(const QString &content,
     topLeftLayout->addWidget(searchWidget);
     topLeftLayout->addItem(topLeftSpacerRight);
 
-    QWidget *topLeftWidget = new QWidget(this);
-    topLeftWidget->setLayout(topLeftLayout);
-
     QMargins margins = topLeftWidget->contentsMargins();
     margins.setTop(8); // Set the desired top margin
     topLeftWidget->setContentsMargins(margins);
 
-    // QSpacerItem *bottomLeftSpacer = new QSpacerItem(64, 20, QSizePolicy::Expanding, QSizePolicy::Maximum);
-    // bottomLeftSpacer->setMaxWidth(160);
-    QWidget *spacerWidgetLeft = new QWidget();
+    QWidget *spacerWidgetLeft = new QWidget(editorArea);
     spacerWidgetLeft->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-    // add stupid fucking word count
-    QLayout *spaceAndCounterLayout = new QVBoxLayout();
-    QWidget *spaceAndCounterWidget = new QWidget(this);
+    auto *spaceAndCounterLayout = new QVBoxLayout(spaceAndCounterWidget);
     spaceAndCounterWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     spaceAndCounterLayout->setSpacing(0);
@@ -141,21 +133,18 @@ FictionViewTab::FictionViewTab(const QString &content,
     spaceAndCounterWidget->setContentsMargins(0, 0, 0, 0);
     spaceAndCounterWidget->setStyleSheet("background-color: transparent; border-radius: 6px;" );
 
-    QWidget *spacerWidgetRight = new QWidget();
+    QWidget *spacerWidgetRight = new QWidget(spaceAndCounterWidget);
     spacerWidgetRight->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
 
     spaceAndCounterLayout->addWidget(spacerWidgetRight);
     QSpacerItem *verticalSpacer = new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding);
     spaceAndCounterLayout->addItem(verticalSpacer);
     spaceAndCounterLayout->addWidget(wordCountHolder);
-    spaceAndCounterWidget->setLayout(spaceAndCounterLayout);
 
     bottomLeftLayout->addWidget(spacerWidgetLeft);
     bottomLeftLayout->addWidget(textEdit);
     bottomLeftLayout->addWidget(spaceAndCounterWidget);
 
-    auto *editorArea = new QWidget(this);
-    editorArea->setLayout(bottomLeftLayout);
     globalLayout->addWidget(editorArea, 1);
     globalLayout->addWidget(vScrollBar);
     toolbar = new EditorToolbar(textEdit, topLeftWidget, editorArea);
@@ -164,7 +153,6 @@ FictionViewTab::FictionViewTab(const QString &content,
     setupScrollBar();
     syncScrollBar();
 
-    setLayout(globalLayout);
     connect(sniperButton, &QPushButton::clicked, this, &FictionViewTab::activateSniperMode);
     connect(textEdit, &FictionTextEdit::textChanged, this, &FictionViewTab::editContent);
     connect(textEdit, &FictionTextEdit::onFictionEditSearch, searchWidget, &SearchWidget::handleSearch);
@@ -183,7 +171,6 @@ FictionViewTab::FictionViewTab(const QString &content,
 void FictionViewTab::setupTextEdit(const QString &content) {
     qDebug() << "FictionViewTab::setupTextEdit";
     textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    textEdit->load(content);
     textEdit->setStyleSheet(
         "QTextEdit {"
         "   background-color: transparent;"
@@ -193,11 +180,14 @@ void FictionViewTab::setupTextEdit(const QString &content) {
         );
 
     // Set initial minimum width, but we'll adjust this dynamically
-    textEdit->setMinimumWidth(360); // minimum width
+    textEdit->setMinimumWidth(minimumEditorWidth); // minimum width
     textEdit->setMaximumWidth(960); // maximum width
     textEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     QTextDocument *doc = textEdit->document();
+    // Commit the initial frame and paragraph formatting as one document change.
+    QTextCursor initialEdit(doc);
+    initialEdit.beginEditBlock();
     QTextFrame *rootFrame = doc->rootFrame();
     QTextFrameFormat format = rootFrame->frameFormat();
     format.setTopMargin(128);
@@ -205,6 +195,8 @@ void FictionViewTab::setupTextEdit(const QString &content) {
     format.setLeftMargin(16);
     format.setRightMargin(16);
     rootFrame->setFrameFormat(format);
+    textEdit->load(content);
+    initialEdit.endEditBlock();
     // The writing margins are part of view setup. Undo starts with the first edit.
     doc->clearUndoRedoStacks();
 }
@@ -317,7 +309,7 @@ bool FictionViewTab::saveContent() {
         
         QFile file(currentFilePath);
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            QMessageBox::warning(this, "Save Error", "Unable to open file for writing.");
+            MessageDialog::alert(this, "Save Error", "Unable to open file for writing.");
             return false;
         }
 
@@ -332,7 +324,7 @@ bool FictionViewTab::saveContent() {
 
     QFile file(currentFilePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "Save Error", "Unable to open file for writing.");
+        MessageDialog::alert(this, "Save Error", "Unable to open file for writing.");
         return false;
     }
 
@@ -590,13 +582,20 @@ bool FictionViewTab::isDeactivationEscapeBlocked() const {
     return blockDeactivationEscape;
 }
 
+void FictionViewTab::prepareForWindowRestore() {
+    textEdit->setMinimumWidth(minimumEditorWidth);
+    // Propagate the relaxed constraint before Qt restores the normal geometry.
+    for (QWidget *parent = textEdit->parentWidget(); parent; parent = parent->parentWidget()) {
+        QCoreApplication::sendPostedEvents(parent, QEvent::LayoutRequest);
+    }
+}
+
 void FictionViewTab::resizeEvent(QResizeEvent *event) {
     qDebug() << "FictionViewTab::resizeEvent";
     QWidget::resizeEvent(event);
     
     // Calculate a proportional minimum width based on the tab's width
-    // For example, make it 40% of the tab width, but not less than 360px
-    int newMinWidth = qMin(960, qMax(360, static_cast<int>(width() * 0.72)));
+    int newMinWidth = qMin(960, qMax(minimumEditorWidth, static_cast<int>(width() * 0.72)));
     
     // Update the textEdit's minimum width
     textEdit->setMinimumWidth(newMinWidth);

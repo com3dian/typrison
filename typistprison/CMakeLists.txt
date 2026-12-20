@@ -88,6 +88,7 @@ set(PROJECT_SOURCES
     utils/ahocorasick.cpp
     utils/ahocorasick.h
     utils/colorpalette.h
+    utils/opticalmargineditor.h
     utils/hoverbutton.h
     utils/fictionhighlighter.cpp
     utils/fictionhighlighter.h
@@ -98,6 +99,8 @@ set(PROJECT_SOURCES
     popups/imageframe.h
     popups/wikiframe.h
     popups/wikiframe.cpp
+    popups/messagedialog.h
+    popups/messagedialog.cpp
     popups/savemessagebox.h
     popups/savemessagebox.cpp
     popups/prisonerdialog.h

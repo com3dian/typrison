@@ -3,7 +3,6 @@
 
 #include <QWidget>
 #include <QFileDialog>
-#include <QMessageBox>
 #include <QTextStream>
 #include <QFileInfo>
 

@@ -1,3 +1,4 @@
+#include "popups/messagedialog.h"
 #include "foldertreeviewwidget.h"
 #include "customtreestyle.h"
 #include "customfilesystemmodel.h"
@@ -9,9 +10,8 @@
 #include <QScreen>
 #include <QPushButton>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QAction>
-#include <QInputDialog>
-#include <QMessageBox>
 #include <QTextBrowser>
 #include <QFileDialog>
 #include <QClipboard>
@@ -25,6 +25,21 @@ constexpr QSize fileTreeIconSize(13, 13);
 constexpr int fileTreeIndentation = 10;
 constexpr int folderContentInset = 2;
 constexpr int fileContentInset = folderContentInset + 1;
+
+class ProjectTreeView final : public QTreeView {
+public:
+    using QTreeView::QTreeView;
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        const bool clickedBlank = event->button() == Qt::LeftButton && !indexAt(event->pos()).isValid();
+        QTreeView::mousePressEvent(event);
+        // Creation uses currentIndex(), which can survive clearing the selection.
+        if (clickedBlank)
+            selectionModel()->clear();
+    }
+};
 
 class SpacedIconEngine final : public QIconEngine {
 public:
@@ -119,7 +134,7 @@ FolderTreeViewWidget::FolderTreeViewWidget(QWidget *parent,
     layout->setContentsMargins(6, 0, 8, 8);   // margins
     layout->setSpacing(0);                    // No spacing between widgets
 
-    fileTreeView = new QTreeView(this);
+    fileTreeView = new ProjectTreeView(this);
 
     setupButton();
     // Set up file tree view and add it to layout
@@ -146,16 +161,16 @@ void FolderTreeViewWidget::resizeEvent(QResizeEvent* event)
     }
 }
 
-void FolderTreeViewWidget::enterEvent(QEnterEvent* event)
+void FolderTreeViewWidget::setPanelHovered(bool hovered)
 {
-    FadeAnimationUtil::fadeOut(overlayWidget, 150);
-    QWidget::enterEvent(event);
-}
+    if (panelHovered == hovered)
+        return;
 
-void FolderTreeViewWidget::leaveEvent(QEvent* event)
-{
-    FadeAnimationUtil::fadeIn(overlayWidget, 150);
-    QWidget::leaveEvent(event);
+    panelHovered = hovered;
+    if (hovered)
+        FadeAnimationUtil::fadeOut(overlayWidget, 150);
+    else
+        FadeAnimationUtil::fadeIn(overlayWidget, 150);
 }
 
 // In the refresh method, ensure the overlay is properly handled
@@ -176,7 +191,7 @@ void FolderTreeViewWidget::refresh(const QString &newFolderRoot) {
         projectManager->open(folderRoot);
     }
 
-    fileTreeView = new QTreeView(this);
+    fileTreeView = new ProjectTreeView(this);
 
     fileModel->setRootPath(folderRoot);
     setupButton();
@@ -434,13 +449,10 @@ void FolderTreeViewWidget::handleContextMenuAction(const QString &action, const 
         // Handle directory actions
         if (action == "Delete") {
             QFileInfo fileInfo(fileModel->filePath(index));
-            auto answer = QMessageBox::question(nullptr, "Confirm Delete", 
-                                  "Are you sure you want to delete '" + fileInfo.fileName() + "'?",
-                                  QMessageBox::Yes | QMessageBox::No);
-            if (answer == QMessageBox::Yes) {
+            if (MessageDialog::confirmDelete(this, tr("Are you sure you want to delete '%1'?").arg(fileInfo.fileName()))) {
                 QDir dir(fileInfo.filePath());
                 if (!dir.removeRecursively()) {
-                    QMessageBox::critical(nullptr, "Error", "Failed to delete directory");
+                    MessageDialog::alert(this, "Error", "Failed to delete directory");
                 }
             }
         } else if (action == "Rename") {
@@ -460,14 +472,7 @@ void FolderTreeViewWidget::handleContextMenuAction(const QString &action, const 
             emit doubleClickedOnFile(filePath);
         } else if (action == "Delete") {
             QString filePath = fileModel->filePath(index);
-            QMessageBox::StandardButton reply = QMessageBox::question(
-                this, 
-                "Confirm Delete",
-                "Are you sure you want to delete this file?",
-                QMessageBox::Yes | QMessageBox::No
-            );
-
-            if (reply == QMessageBox::Yes) {
+            if (MessageDialog::confirmDelete(this, tr("Are you sure you want to delete this file?"))) {
                 QFile file(filePath);
 
                 if (file.remove()) {
@@ -476,7 +481,7 @@ void FolderTreeViewWidget::handleContextMenuAction(const QString &action, const 
 
                     this->refresh(projectRootPath); // Refresh view
                 } else {
-                    QMessageBox::warning(this, "Error", "Failed to delete the file");
+                    MessageDialog::alert(this, "Error", "Failed to delete the file");
                 }
             }
         } else if (action == "Rename") {
@@ -536,7 +541,7 @@ void FolderTreeViewWidget::addFile(const QString &targetDir)
     if (newFile.open(QIODevice::WriteOnly)) {
         newFile.close();  // Close after creating an empty file
     } else {
-        QMessageBox::warning(this, tr("Error"), tr("Failed to create the file"));
+        MessageDialog::alert(this, tr("Error"), tr("Failed to create the file"));
         return;
     }
 
@@ -595,7 +600,7 @@ void FolderTreeViewWidget::addFolder(const QString &targetDir)
     // Create the directory
     QDir dir;
     if (!dir.mkdir(newFolderPath)) {
-        QMessageBox::warning(this, tr("Error"), tr("Failed to create folder"));
+        MessageDialog::alert(this, tr("Error"), tr("Failed to create folder"));
         return;
     }
 

@@ -37,7 +37,8 @@ private:
     int maxiumBannedWordLength;
     QTimer* bannedWordsTimer;
     QString currentProjectRoot;
-    QMap<QString, QString> wikiContentMap; // Key: filePath::title, Value: content
+    QMap<QString, QString> wikiContentMap;
+    QStringList wikiKeys; // Same order as the pattern IDs in wikiTrie
 
     void readBannedWords(const QString selectedProjectRoot);
     void readWikiFiles(const QString& selectedProjectRoot);

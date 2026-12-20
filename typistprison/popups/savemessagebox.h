@@ -1,12 +1,12 @@
 #ifndef SAVEMESSAGEBOX_H
 #define SAVEMESSAGEBOX_H
 
-#include <QDialog>
+#include "messagedialog.h"
 #include <QWidget>
 #include "../utils/closebuttonwidget.h"
 #include "../utils/hoverbutton.h"
 
-class SaveMessageBox : public QDialog {
+class SaveMessageBox : public MessageDialog {
     Q_OBJECT // Necessary macro for signals and slots in Qt
 
 public:
@@ -17,18 +17,9 @@ public:
     };
 
     explicit SaveMessageBox(QWidget *parent = nullptr);
-    int exec() override;
     ButtonResult getResult() const;
 
-private slots:
-    void onSaveClicked();
-    void onDiscardClicked();
-
 private:
-    void centerOnScreen();
-    
-    HoverButton *saveButton;
-    HoverButton *discardButton;
     ButtonResult result = Cancel;
 };
 
