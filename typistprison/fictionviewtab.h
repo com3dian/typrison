@@ -76,7 +76,7 @@ private:
     int getBaseWordCount();
     void activatePrisonerMode();
     void deactivatePrisonerMode();
-    void failedPrisonerMode();
+    void failedPrisonerMode(PrisonerManager::FailureReason reason);
     void escapePrisonerMode();
     void showWikiFunc(const QString &wikiContent, QPoint lastMousePos);
     void hideWikiFunc();

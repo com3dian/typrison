@@ -27,6 +27,7 @@ The main window widget holding everthing in the app.
 #include <QNetworkReply>
 #include <QUrl>
 #include <QVariantAnimation>
+#include <QWindowStateChangeEvent>
 
 class FileTreeClip final : public QWidget
 {
@@ -751,7 +752,15 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 }
 
 void MainWindow::changeEvent(QEvent *event) {
-    // qDebug() << "MainWindow::changeEvent";
+    // Normal restoration clears prePrisonerGeometry before changing window state.
+    if (event->type() == QEvent::WindowStateChange && prePrisonerGeometry.isValid()
+        && static_cast<QWindowStateChangeEvent *>(event)->oldState().testFlag(Qt::WindowFullScreen)
+        && !isFullScreen() && prisonerManager->isInPrisonerMode()) {
+        countdownTimerWidget->stopCountdown();
+        countdownTimerWidget->hideWidget();
+        prisonerManager->handleFullScreenExit();
+    }
+
     if (event->type() == QEvent::ActivationChange) {
         if (!this->isActiveWindow()) {
             QWidget *current = customTabWidget ? customTabWidget->currentWidget() : nullptr;
@@ -1450,7 +1459,7 @@ void MainWindow::deactivatePrisonerModeFunc() {
     countdownTimerWidget->stopCountdown();
     countdownTimerWidget->hideWidget();
 
-    splitterContainer->setFullScreen(prePrisonerState.testFlag(Qt::WindowFullScreen));
+    splitterContainer->setFullScreen(isFullScreen() && prePrisonerState.testFlag(Qt::WindowFullScreen));
     splitterContainer->setPrisonerModeForProgress(false);
     splitterContainer->deactivatePrisonerMode();
     prisonerManager->clear();  

@@ -13,6 +13,8 @@ public:
     void setWordGoal(int wordGoal, int baseWordCount);
     void updateTimerProgress(qreal timerProgressLength);
     void updateTypingProgress(int typedWordCount);
+    enum class FailureReason { Pace, FullScreenExit };
+    void handleFullScreenExit();
     void clear();
     bool isGoalReached();
     bool isInPrisonerMode() const;
@@ -31,7 +33,8 @@ signals:
     void updateTypingProgressInProgressBorder(int typingWordCount);
     void startPrisonerMode();
     void stopPrisonerMode();
-    void prisonerModeFailed();
+    void prisonerModeFailed(FailureReason reason);
+    void exitAfterGoalReached();
     void prisonerModeSucceeded();
 };
 

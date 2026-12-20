@@ -17,6 +17,17 @@ void PrisonerManager::setWordGoal(int wordGoal, int baseWordCount) {
     this->baseWordCount = baseWordCount;
 }
 
+void PrisonerManager::handleFullScreenExit() {
+    if (!isPrisoner)
+        return;
+
+    isPrisoner = false;
+    if (goalReached)
+        emit exitAfterGoalReached();
+    else
+        emit prisonerModeFailed(FailureReason::FullScreenExit);
+}
+
 void PrisonerManager::clear() {
     this->isPrisoner = false;
     this->goalReached = false;
@@ -35,7 +46,8 @@ void PrisonerManager::updateTimerProgress(qreal timerProgressLength) {
         // if chaser reach the progress, fail the prisoner mode
         if (tyingWordCount <= wordGoal * timerProgressLength + baseWordCount - 0.015) {
             // magic number 0.015 to ensure the chaser moves slightly ahead of the typing progress.
-            emit prisonerModeFailed();
+            isPrisoner = false;
+            emit prisonerModeFailed(FailureReason::Pace);
             return;
         }
         emit updateTimerProgressInEdit(greyWordCount);
@@ -53,7 +65,7 @@ void PrisonerManager::updateTypingProgress(int wordCount) {
             return;
         } else {
             emit updateTypingProgressInProgressBorder(wordCount - baseWordCount);
-            if (wordCount - baseWordCount > wordGoal) {
+            if (wordCount - baseWordCount >= wordGoal) {
                 this->goalReached = true;
                 emit prisonerModeSucceeded();
             }

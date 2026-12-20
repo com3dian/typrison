@@ -396,8 +396,6 @@ void FictionViewTab::activatePrisonerMode() {
     if (!saveContent()) {
         return;  // If save failed or was cancelled, don't proceed
     }
-    isPrisoner = true;
-
     int dialogWordGoal;
     int dialogTimeLimit;
 
@@ -423,7 +421,7 @@ void FictionViewTab::activatePrisonerMode() {
         prisonerManager->setWordGoal(dialogWordGoal, baseWordCount);
     }
 
-    emit activatePrisonerModeSignal(dialogTimeLimit, dialogWordGoal);
+    isPrisoner = true;
 
     disconnect(prisonerButton, &QPushButton::clicked, this, &FictionViewTab::activatePrisonerMode);
     connect(prisonerButton, &QPushButton::clicked, this, &FictionViewTab::deactivatePrisonerMode);
@@ -439,6 +437,10 @@ void FictionViewTab::activatePrisonerMode() {
             &PrisonerManager::prisonerModeSucceeded,
             this,
             &FictionViewTab::saveContent);
+    connect(prisonerManager, &PrisonerManager::exitAfterGoalReached,
+            this, &FictionViewTab::escapePrisonerMode);
+
+    emit activatePrisonerModeSignal(dialogTimeLimit, dialogWordGoal);
 }
 
 /*
@@ -463,43 +465,24 @@ void FictionViewTab::deactivatePrisonerMode() {
     
     int result = activeEscapeDialog->exec();
     
-    if (result == QDialog::Accepted && activeEscapeDialog->getResult() == EscapePrisonerDialog::Escape) {
-        this->escapePrisonerMode();
-    } else {
-        // User chose "Stay Focused" or cancelled - ensure isPrisoner remains true
-        isPrisoner = true;
+    if (isPrisoner && result == QDialog::Accepted
+        && activeEscapeDialog->getResult() == EscapePrisonerDialog::Escape) {
+        escapePrisonerMode();
     }
-    // If rejected or "Stay Focused" was clicked, do nothing (stay in prisoner mode)
     activeEscapeDialog->deleteLater();
 }
 
-void FictionViewTab::failedPrisonerMode() {
-    qDebug() << "FictionViewTab::failedPrisonerMode";
+void FictionViewTab::failedPrisonerMode(PrisonerManager::FailureReason reason) {
     isPrisoner = false;
-    // Block deactivation-triggered escape while showing failure dialog
-    blockDeactivationEscape = true;
-    // Show failed prisoner mode dialog
-    FailedPrisonerDialog *failedDialog = new FailedPrisonerDialog(this);
-    
-    // Connect the dialog closed signal to trigger escape
-    connect(failedDialog, &FailedPrisonerDialog::dialogClosed, this, [this]() {
-        this->escapePrisonerMode();
-    });
-    
-    int result = failedDialog->exec();
-    
-    // Always proceed with escape since this is a failure, not a choice
-    // Handle both Accepted and Rejected cases
-    if (result == QDialog::Accepted || result == QDialog::Rejected) {
-        this->escapePrisonerMode();
-    }
-    
-    failedDialog->deleteLater();
-    blockDeactivationEscape = false;
-    disconnect(prisonerManager,
-            &PrisonerManager::prisonerModeFailed,
-            this,
-            &FictionViewTab::failedPrisonerMode);
+    if (activeEscapeDialog && activeEscapeDialog->isVisible())
+        activeEscapeDialog->reject();
+
+    // Avoid a nested event loop during the native full-screen transition.
+    // Every way of dismissing the modal dialog finishes the session exactly once.
+    auto *dialog = new FailedPrisonerDialog(this, reason == PrisonerManager::FailureReason::FullScreenExit);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QDialog::finished, this, &FictionViewTab::escapePrisonerMode);
+    dialog->show();
 }
 
 /*
@@ -507,8 +490,9 @@ escape the prisoner mode
 */
 void FictionViewTab::escapePrisonerMode() {
     qDebug() << "FictionViewTab::escapePrisonerMode";
-    // User confirmed escape
     isPrisoner = false;
+    if (activeEscapeDialog && activeEscapeDialog->isVisible())
+        activeEscapeDialog->reject();
     
     // IMPORTANT: Check goal status BEFORE emitting signal, because the signal
     // will trigger MainWindow::deactivatePrisonerModeFunc() which calls
@@ -522,7 +506,8 @@ void FictionViewTab::escapePrisonerMode() {
     connect(prisonerButton, &QPushButton::clicked, this, &FictionViewTab::activatePrisonerMode);
     disconnect(prisonerButton, &QPushButton::clicked, this, &FictionViewTab::deactivatePrisonerMode);
 
-    // Disconnect prisoner manager signals since we're exiting prisoner mode
+    disconnect(prisonerManager, &PrisonerManager::exitAfterGoalReached,
+               this, &FictionViewTab::escapePrisonerMode);
     disconnect(prisonerManager,
             &PrisonerManager::prisonerModeFailed,
             this,

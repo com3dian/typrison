@@ -204,6 +204,9 @@ void CountdownTimerWidget::setCountdownTime(int seconds)
 }
 
 void CountdownTimerWidget::stopCountdown() {
+    // Unlimited mode uses the fade's finished signal to start the challenge.
+    if (fadeAnimation)
+        fadeAnimation->stop();
     if (countdownTimer->isActive()) {
         countdownTimer->stop();
     }

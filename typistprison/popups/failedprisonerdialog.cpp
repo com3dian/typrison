@@ -8,7 +8,7 @@
 #include <QWidget>
 #include "../utils/hoverbutton.h"
 
-FailedPrisonerDialog::FailedPrisonerDialog(QWidget *parent)
+FailedPrisonerDialog::FailedPrisonerDialog(QWidget *parent, bool exitedFullScreen)
     : QDialog(parent)
 {
     // Set the dialog parameters
@@ -83,7 +83,10 @@ FailedPrisonerDialog::FailedPrisonerDialog(QWidget *parent)
     mainLayout->addSpacing(16);
 
     // Create and add the message label
-    QLabel *messageLabel = new QLabel("You failed to maintain the required typing pace. Your writing progress has been restored to the state before entering the challenge.", this);
+    const QString message = exitedFullScreen
+        ? tr("You left full screen before reaching your word goal. Your writing will revert to the start of the challenge.")
+        : tr("You failed to maintain the required typing pace. Your writing progress has been restored to the state before entering the challenge.");
+    QLabel *messageLabel = new QLabel(message, this);
     messageLabel->setWordWrap(true);
     messageLabel->setAlignment(Qt::AlignLeft);
     messageLabel->setStyleSheet("QLabel { color: #BDBDBD; background: transparent; border: none; }");
@@ -135,13 +138,6 @@ void FailedPrisonerDialog::onAcknowledgeClicked() {
     accept();
 }
 
-void FailedPrisonerDialog::closeEvent(QCloseEvent *event) {
-    qDebug() << "FailedPrisonerDialog closed";
-    // Emit signal when dialog is closed
-    emit dialogClosed();
-    QDialog::closeEvent(event);
-}
-
 void FailedPrisonerDialog::centerOnScreen() {
     // Get the screen geometry to calculate the center position
     QScreen *screen = QApplication::primaryScreen();
@@ -152,10 +148,4 @@ void FailedPrisonerDialog::centerOnScreen() {
 
     // Move the dialog to the calculated center position
     this->move(x, y);
-}
-
-int FailedPrisonerDialog::exec() {
-    // Center the dialog before showing
-    centerOnScreen();
-    return QDialog::exec();
 }
